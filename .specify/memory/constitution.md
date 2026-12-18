@@ -2,6 +2,7 @@
 Sync Impact Report
 ==================
 Version change: 0.0.0 (unfilled template) → 1.0.0 (initial ratification)
+                 1.0.0 → 1.0.1 (Next Actions refresh; no principle changes)
 Modified sections:
   - [PROJECT_NAME] Constitution → "Night Fire Wii Constitution"
   - Core Principles: all five placeholders replaced with project principles
@@ -11,13 +12,16 @@ Modified sections:
   - [SECTION_2_NAME] → "Technical Constraints & Standards"
   - [SECTION_3_NAME] → "Development Workflow & Quality Gates"
   - Governance: filled with amendment/versioning rules
+  - 1.0.1: Next Actions updated — all five milestone specs now exist under
+    specs/001–005; next phase per feature is /speckit-plan then
+    /speckit-tasks (previously listed as deferred to /speckit-specify)
 Templates requiring updates:
-  - .specify/templates/plan-template.md — no change required at ratification
-  - .specify/templates/spec-template.md — no change required at ratification
-  - .specify/templates/tasks-template.md — no change required at ratification
+  - .specify/templates/plan-template.md — no change required
+  - .specify/templates/spec-template.md — no change required
+  - .specify/templates/tasks-template.md — no change required
 Deferred items:
-  - Five milestone feature specs (001–005) are NOT part of this amendment;
-    they are tracked in "Next Actions" below and created via /speckit-specify.
+  - None. Milestone specs 001–005 are created; planning/implementation
+    is tracked per feature.
 -->
 
 # Night Fire Wii Constitution
@@ -119,22 +123,24 @@ violations block merge. Runtime development guidance lives in `AGENTS.md` and
 
 ## Next Actions
 
-The following deferred intents were captured during ratification and are not
-implemented here. Each should be executed via `/speckit-specify`:
+All five milestone specs from ratification have been created under `specs/`.
+The next phase per feature is `/speckit-plan` followed by `/speckit-tasks`,
+then `/speckit-implement`:
 
-1. **M1 — Engine Skeleton spec** (`001-engine-skeleton`): Makefile/devkitPPC
-   toolchain, GRRLIB boot, EGM structs, host test harness, 3D player cube,
-   Nunchuk move + Wiimote IR rotate. → `/speckit-specify`
-2. **M2 — Campfire & HUD spec** (`002-campfire-hud`): campfire with fuel
-   decay, dynamic GX lighting tied to fuel, HUD fuel bar + survival timer. →
-   `/speckit-specify`
-3. **M3 — Wood Gathering spec** (`003-wood-gathering`): seed-based prop
-   scattering, pickup/carry/stoke loop, spark particle ring pool. →
-   `/speckit-specify`
-4. **M4 — Shadows & Audio spec** (`004-shadows-audio`): shadow enemies,
-   flashlight repulsion, aesndlib ambience/stingers. → `/speckit-specify`
-5. **M5 — Persistence & Hardware spec** (`005-persistence-hw`): SD `save.bin`
-   persistence, wiiload hardware testing, Nunchuk deadzone tuning. →
-   `/speckit-specify`
+1. **M1 — Engine Skeleton** (`specs/001-engine-skeleton/spec.md`): Makefile/
+   devkitPPC toolchain, GRRLIB boot, EGM structs, host test harness, 3D player
+   cube, Nunchuk move + Wiimote IR rotate. → `/speckit-plan` → `/speckit-tasks`
+2. **M2 — Campfire & HUD** (`specs/002-campfire-hud/spec.md`): campfire with
+   fuel decay, dynamic GX lighting tied to fuel, HUD fuel bar + survival timer.
+   → `/speckit-plan` → `/speckit-tasks`
+3. **M3 — Wood Gathering** (`specs/003-wood-gathering/spec.md`): seed-based
+   prop scattering, pickup/carry/stoke loop, spark particle ring pool. →
+   `/speckit-plan` → `/speckit-tasks`
+4. **M4 — Shadows & Audio** (`specs/004-shadows-audio/spec.md`): shadow
+   enemies, flashlight repulsion, aesndlib ambience/stingers. →
+   `/speckit-plan` → `/speckit-tasks`
+5. **M5 — Persistence & Hardware** (`specs/005-persistence-hw/spec.md`): SD
+   `save.bin` persistence, wiiload hardware testing, Nunchuk deadzone tuning. →
+   `/speckit-plan` → `/speckit-tasks`
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
+**Version**: 1.0.1 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
