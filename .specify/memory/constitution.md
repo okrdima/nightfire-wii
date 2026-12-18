@@ -1,50 +1,140 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+==================
+Version change: 0.0.0 (unfilled template) → 1.0.0 (initial ratification)
+Modified sections:
+  - [PROJECT_NAME] Constitution → "Night Fire Wii Constitution"
+  - Core Principles: all five placeholders replaced with project principles
+    (I. Elephant-Goldfish Separation, II. Host-Testable Core Boundary,
+    III. Deterministic 60 Hz Simulation, IV. Hardware I/O Isolation,
+    V. Milestone-Scoped Delivery)
+  - [SECTION_2_NAME] → "Technical Constraints & Standards"
+  - [SECTION_3_NAME] → "Development Workflow & Quality Gates"
+  - Governance: filled with amendment/versioning rules
+Templates requiring updates:
+  - .specify/templates/plan-template.md — no change required at ratification
+  - .specify/templates/spec-template.md — no change required at ratification
+  - .specify/templates/tasks-template.md — no change required at ratification
+Deferred items:
+  - Five milestone feature specs (001–005) are NOT part of this amendment;
+    they are tracked in "Next Actions" below and created via /speckit-specify.
+-->
+
+# Night Fire Wii Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Elephant-Goldfish Separation (NON-NEGOTIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+The codebase enforces a strict split between long-lived world state and
+per-frame transient state:
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+- **`ElephantState`** (`src/core/elephant_state.h`) holds only persistent
+  invariants: `world_seed`, `best_time_sec`, `session_time_sec`,
+  `campfire_fuel`, `static_props[MAX_PROPS]`, `BalanceConfig`. It is mutated
+  **only** through pure deterministic functions — no ad-hoc field writes
+  scattered across gameplay code.
+- **`GoldfishContext`** (`src/core/goldfish_ctx.h`) holds only per-tick
+  short-lived data: `input_history[32]` ring buffer, `sparks[MAX_PARTICLES]`
+  ring pool, `visible_entity_ids[MAX_VISIBLE]`, `FrameTelemetry`. It **never**
+  stores persistent save data.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+Any new state must be classified as Elephant or Goldfish before it is written.
+Cross-contamination (save data in Goldfish, per-frame scratch in Elephant) is a
+blocking review failure.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### II. Host-Testable Core Boundary (NON-NEGOTIABLE)
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+`src/core/*` must be 100% free of Wii/hardware headers — no `ogc`/`gccore.h`,
+no `wiiuse/wpad.h`, no `grrlib.h` — and must compile cleanly with native macOS
+`clang` for host unit testing. All game math, fuel decay, collision checks, and
+EGM state transitions are core logic and are verified by host tests, not by
+manual hardware checks. Hardware verification is reserved for the thin platform
+layer only.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Deterministic 60 Hz Simulation
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+The simulation runs on a fixed 60 Hz tick. Core logic is driven exclusively by
+the `world_seed` and the tick counter — no wall-clock reads, no hardware
+nondeterminism, no uninitialized memory in `src/core/*`. Given the same seed
+and input sequence, two runs must produce identical `FrameTelemetry` output.
+Floating-point drift is acceptable only where the balance config explicitly
+tolerates it; all gameplay-affecting decisions use integer or seeded-random
+paths.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### IV. Hardware I/O Isolation
+
+All Wii device, file, and audio access lives in `src/platform/*` behind narrow,
+explicit interfaces: controller polling (WPAD/Nunchuk/Wiimote IR), SD card
+read/write (`save.bin`), audio playback (aesndlib), and GX/GRRLIB rendering
+calls. Core modules receive plain data (input structs, fuel values) and return
+plain data — they never call platform functions directly.
+
+### V. Milestone-Scoped Delivery
+
+The project ships in five milestones (M1–M5, per PRD §7). Each milestone is an
+independently testable increment: it must build, pass its host tests, and have
+a defined hardware verification step before the next milestone begins. No
+milestone may regress a previously verified milestone's acceptance scenarios.
+
+## Technical Constraints & Standards
+
+- **Language/toolchain:** C11 / C++17 compiled with `devkitPPC` (devkitPro);
+  host tests compiled with native macOS `clang`.
+- **Libraries:** `libogc` (OGC), `libfat` (SD), `aesndlib` (audio), `GRRLIB`
+  3D mode over GX (rendering). No other runtime dependencies without a
+  constitution amendment.
+- **Build:** a single top-level `Makefile` drives both the Wii `.dol` build and
+  the host test build; host tests must not require devkitPro.
+- **Determinism budgets:** fixed-size arrays only in core structs (no dynamic
+  allocation in `src/core/*`); all ring buffers and pools bounded by named
+  constants.
+- **Performance target:** 60 Hz simulation and rendering on Wii hardware;
+  frame budget violations are treated as defects.
+
+## Development Workflow & Quality Gates
+
+1. **Spec-first:** every feature area starts from a spec in `specs/`
+   following the Spec Kit workflow (specify → plan → tasks → implement).
+2. **Host tests before hardware:** core logic changes must pass native clang
+   unit tests before any Wii hardware run.
+3. **Build & verify:** each increment must cross-compile with devkitPPC and,
+   where hardware behavior changes, be verified in Dolphin/wiiload per the
+   `build-and-verify` skill.
+4. **EGM compliance check:** code review verifies Principle I (state
+   classification) and Principle II (no hardware headers in core) for every
+   change touching `src/core/*` or `src/platform/*`.
+5. **Milestone gates:** a milestone is complete only when all of its spec's
+   acceptance scenarios pass on both host and hardware.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes all other development practices for Night Fire
+Wii. Amendments require: (1) a written change to this file, (2) a bumped
+semantic version, (3) an updated Sync Impact Report comment, and (4) propagation
+to affected Spec Kit templates/commands if their contracts change. All specs,
+plans, and tasks must explicitly account for these principles; unresolved
+violations block merge. Runtime development guidance lives in `AGENTS.md` and
+`.agents/rules/wii-hardware.md`.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+## Next Actions
+
+The following deferred intents were captured during ratification and are not
+implemented here. Each should be executed via `/speckit-specify`:
+
+1. **M1 — Engine Skeleton spec** (`001-engine-skeleton`): Makefile/devkitPPC
+   toolchain, GRRLIB boot, EGM structs, host test harness, 3D player cube,
+   Nunchuk move + Wiimote IR rotate. → `/speckit-specify`
+2. **M2 — Campfire & HUD spec** (`002-campfire-hud`): campfire with fuel
+   decay, dynamic GX lighting tied to fuel, HUD fuel bar + survival timer. →
+   `/speckit-specify`
+3. **M3 — Wood Gathering spec** (`003-wood-gathering`): seed-based prop
+   scattering, pickup/carry/stoke loop, spark particle ring pool. →
+   `/speckit-specify`
+4. **M4 — Shadows & Audio spec** (`004-shadows-audio`): shadow enemies,
+   flashlight repulsion, aesndlib ambience/stingers. → `/speckit-specify`
+5. **M5 — Persistence & Hardware spec** (`005-persistence-hw`): SD `save.bin`
+   persistence, wiiload hardware testing, Nunchuk deadzone tuning. →
+   `/speckit-specify`
+
+**Version**: 1.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
