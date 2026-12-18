@@ -1,0 +1,13 @@
+--target=powerpc-eabi
+-std=c11
+-DHW_RVL
+-DGEKKO
+-nostdinc
+-isystem/opt/devkitpro/devkitPPC/powerpc-eabi/include
+-isystem/opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/include
+-Isrc
+-Isrc/core
+-Isrc/platform
+-I/opt/devkitpro/libogc/include
+-I/opt/devkitpro/portlibs/wii/include
+-I/opt/devkitpro/portlibs/ppc/include

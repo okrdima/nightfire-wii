@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "local-qwen4": {
+      "command": "npx",
+      "args": ["-y", "@mzxrai/mcp-openai"],
+      "env": {
+        "OPENAI_API_KEY": "no-key",
+        "OPENAI_BASE_URL": "http://127.0.0.1:9931/v1",
+        "OPENAI_MODEL": "Qwen4-35B-A3B"
+      }
+    }
+  }
+}
