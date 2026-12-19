@@ -1,13 +1,15 @@
 /* sim.c — fixed-tick driver (contracts/core-api.md, data-model §9).
  *
- * Fixed internal order for determinism: elephant tick → input ring push →
- * player movement/aim → visible set → telemetry. Pure: no heap, no globals,
- * no wall-clock reads; depends only on the two states + the input sample.
+ * Fixed internal order for determinism: elephant tick → derived campfire
+ * light → input ring push → player movement/aim → visible set → telemetry.
+ * Pure: no heap, no globals, no wall-clock reads; depends only on the two
+ * states + the input sample.
  */
 #include "sim.h"
 
 #include <math.h>
 
+#include "campfire_light.h"
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
 
@@ -17,6 +19,11 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
 
     /* 1. Persistent (Elephant) update. */
     elephant_state_tick(elephant);
+
+    /* 1b. Derived campfire light (Goldfish, FR-011): pure function of the
+     *     post-tick fuel. Recomputed every tick, never authoritative. */
+    goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel,
+                                                        &elephant->balance);
 
     /* 2. Push the raw sample into the input history ring. */
     goldfish->input_history[goldfish->input_head] = *input;

@@ -36,8 +36,9 @@ typedef struct SimInput {
 #define AIM_REACH_FRACTION  0.5f
 
 /* Advance the simulation by exactly one 1/60 s tick. Fixed internal order
- * (data-model §9): elephant tick → input ring push → player movement/aim →
- * visible set → telemetry. Pure: depends only on the two states + input. */
+ * (data-model §7): elephant tick → derived campfire light → input ring push
+ * → player movement/aim → visible set → telemetry. Pure: depends only on
+ * the two states + input. */
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input);
 

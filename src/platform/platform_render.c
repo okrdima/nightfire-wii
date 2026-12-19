@@ -87,10 +87,13 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
          * desyncs the GX vertex stream -> FIFO corruption (M1 fix, kept). */
         GRRLIB_3dMode(0.5f, 60.0f, 62.0f, false, true);
 
-        /* Campfire-origin lighting (M2). Values come from core. */
+        /* Campfire-origin lighting (FR-011, research D3): radius and
+         * intensity are core-computed per tick — no literals in draw code. */
         GRRLIB_SetLightAmbient(AMBIENT_LIGHT);
         GRRLIB_SetLightDiff(0u, (guVector){0.0f, 1.0f, 0.0f},
-                            500.0f, 1.0f, DIFFUSE_LIGHT);
+                            gc->campfire_light.radius,
+                            gc->campfire_light.intensity,
+                            DIFFUSE_LIGHT);
 
         /* Ground plane at y=0 (60x60 clearing): DrawTessPanel emits an XY
          * panel, so rotate it -90 deg about X to lay it flat (+Y normal). */
