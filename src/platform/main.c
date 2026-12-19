@@ -3,7 +3,8 @@
  *
  * All hardware I/O lives under src/platform/; simulation math and state live
  * in src/core/. This file never assigns ElephantState fields directly — it
- * only calls elephant_state_init / sim_tick and reads GoldfishContext through
+ * only calls elephant_state_init / sim_tick / platform_save_load /
+ * platform_save_save_if_best and reads GoldfishContext through
  * platform_render_frame().
  */
 #include <gccore.h>
@@ -16,6 +17,7 @@
 #include "goldfish_ctx.h"
 #include "platform_input.h"
 #include "platform_render.h"
+#include "platform_save.h"
 #include "sim.h"
 
 /* Fixed M1 world seed (deterministic session; SC-003). */
@@ -53,6 +55,12 @@ int main(void) {
     elephant_state_init(&g_elephant, M1_WORLD_SEED);
     goldfish_ctx_init(&g_goldfish);
 
+    /* M5 persistence (FR-030/031): mount SD once and restore the best time.
+     * Missing SD / corrupt file degrades silently to RAM-only records. */
+    (void)platform_save_init();
+    (void)platform_save_load(&g_elephant);
+
+    bool over_committed = false;
     last_time = gettime();
 
     for (;;) {
@@ -86,6 +94,15 @@ int main(void) {
         }
 
         goldfish_record_frame(&g_goldfish, ticks_run, overrun);
+
+        /* Round over (campfire extinguished): persist a strictly better time
+         * once (FR-030/032). SD failure still keeps the RAM record. */
+        if (!over_committed && g_elephant.campfire_fuel <= 0.0f) {
+            over_committed = true;
+            (void)platform_save_save_if_best(&g_elephant,
+                                             g_elephant.session_time_sec);
+        }
+
         platform_render_frame(&g_elephant, &g_goldfish);
         GRRLIB_Render(); /* single present point per frame */
 

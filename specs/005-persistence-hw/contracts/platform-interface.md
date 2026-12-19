@@ -38,6 +38,8 @@ Thin Wii SD/FAT adapter wrapping `src/core/save_codec.h`. All hardware/filesyste
 
 ## Integration Note (Deferred Outside M5 Lane)
 
+> **Status (post-merge on `master`): integrated.** `main.c` now calls `platform_save_init()` + `platform_save_load(&g_elephant)` at boot and `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` once when `campfire_fuel <= 0.0f`; `tests/test_main.c` registers `nf_suite_save_codec_run()` directly.
+
 `src/platform/main.c` is frozen on `feat/m5-save-codec` so parallel lanes merge cleanly. After merging M2–M5:
 1. Call `platform_save_init()` during boot in `main.c` (before the loop, after `VIDEO_Init()`).
 2. Call `platform_save_load(&g_elephant)` right after `elephant_state_init(&g_elephant, ...)`.

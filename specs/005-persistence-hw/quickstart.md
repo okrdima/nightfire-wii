@@ -15,7 +15,7 @@ env -u DEVKITPPC -u DEVKITPRO make test && make check-boundary
 ```
 
 **Expected**:
-- All existing suites (`boundary smoke`, `EGM state`, `determinism`) plus `save codec` pass with 0 failures and 0 assertion failures.
+- All suites (M1 boundary smoke / EGM state / determinism, M2 fuel decay / campfire light / HUD format, M5 save codec & deadzone — 70 tests total) pass with 0 failures and 0 assertion failures.
 - `check-boundary: PASS (3/3 guards)` (no hardware headers in `src/core/`, no heap calls in `src/core/` or `src/platform/`, no nondeterministic calls in `src/core/`).
 - Completes in under 10 seconds (SC-021).
 
@@ -60,7 +60,7 @@ Covered behaviors (FR-029…FR-035):
 
 ## V3. SD Persistence Hardware Check (FR-030, FR-031, SC-017, SC-018)
 
-*Requires `main.c` integration after merging parallel lanes M2–M5 (see `contracts/platform-interface.md`).*
+*Post-merge integration on `master`:* `src/platform/main.c` calls `platform_save_init()` + `platform_save_load(&g_elephant)` at boot and `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` once when the campfire reaches `0`; `tests/test_main.c` calls `nf_suite_save_codec_run()` directly (the lane's constructor hook was removed).
 
 1. **First run (no save file)**: Delete `sd:/apps/nightfire_wii/save.bin` if present. Boot, play past `00:05`, let the campfire reach `0`. Confirm `sd:/apps/nightfire_wii/save.bin` is created and is exactly `16` bytes (`xxd` check: starts with `4e46 5731 0100 0000`).
 2. **Power cycle reload**: Reboot the game. Confirm HUD shows the saved `Best: MM:SS`.
@@ -75,3 +75,18 @@ Covered behaviors (FR-029…FR-035):
    - Gently push the stick past ~15% deflection in cardinal and diagonal directions. **Expected**: smooth, immediate proportional response with no dead stall after crossing threshold.
    - Unplug the Nunchuk mid-session. **Expected**: player stops moving; no crash (handled by `platform_input.c`).
 3. If hardware drift exceeds `0.15f` on worn controllers, measure raw `(pos - center) / 128.0f` and tune `BalanceConfig.analog_deadzone` in a follow-up balance PR.
+
+---
+
+## Post-Merge Verification Evidence (2026-12-19, master)
+
+- **Host suite:** `env -u DEVKITPPC -u DEVKITPRO make test` → **70 test(s) run, 0 failed, 0 assertion failure(s)** (M1 + M2 + 16 M5 tests: codec, corruption, commit rules, deadzone boundaries). `make check-boundary` → `PASS (3/3 guards)`.
+- **Wii build:** `make clean && make all` → 0 warnings; `platform_save.c` links against `-lfat` already present in `Makefile` (no Makefile change needed).
+- **Dolphin persistence (virtual SD, `WiiSD.raw`):**
+  - Save write: after the round ends (`0 / 100`), `sd:/apps/nightfire_wii/save.bin` is created (16 bytes: `4e465731 01000000 <f32 LE> <crc32 LE>`, CRC matches host `zlib.crc32(bytes[0..11])`).
+  - Boot reload: a fresh Dolphin run shows `Best: 00:51` on the HUD at `00:03` / fuel `96 / 100` (loaded from SD into `ElephantState.best_time_sec`).
+  - Corrupt save (magic byte flipped): boots normally with `Best: --:--`, no crash or error spam.
+  - Missing SD (`WiiSDCard = False`): boots normally with `Best: --:--`, no crash or error spam.
+  - In-session commit: at fuel `0 / 100` the HUD updates to `Best: 00:46` immediately (RAM record updated even if SD write path degrades).
+  - Note: Dolphin's `SDIOSlot0` keeps the final small write in its host `FILE*` buffer until further SD I/O or normal emulator exit; the test above forced a flush with a scratch repeat-save build (reverted) before checking the image. On real libfat/hardware `fflush` + `fclose` write through.
+- **Real Wii + Nunchuk hardware (V2/V4):** not executable in this environment (no physical console/controller); host deadzone suite covers the 0.15f boundary math, and the manual steps above remain the hardware sign-off checklist.

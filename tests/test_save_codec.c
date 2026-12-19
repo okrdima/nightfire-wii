@@ -1,11 +1,7 @@
 /* M5 host tests — save.bin codec, corruption variants, ElephantState isolation,
  * and BalanceConfig.analog_deadzone (0.15f) boundary behavior (FR-029..FR-035).
  *
- * NOTE: tests/test_main.c is frozen on feat/m5-save-codec so parallel lanes
- * merge cleanly. A host-only constructor runs nf_suite_save_codec_run() under
- * `make test` without modifying tests/test_main.c or Makefile. After merge,
- * define NF_DISABLE_SAVE_CODEC_AUTORUN (or drop the constructor) and call
- * nf_suite_save_codec_run() directly from tests/test_main.c.
+ * Registered directly from tests/test_main.c (post-merge integration).
  */
 #include <math.h>
 #include <string.h>
@@ -349,10 +345,3 @@ void nf_suite_save_codec_run(void) {
     RUN_TEST(test_deadzone_rest_and_sub_threshold);
     RUN_TEST(test_deadzone_above_threshold_moves);
 }
-
-#if (defined(__clang__) || defined(__GNUC__)) && !defined(NF_DISABLE_SAVE_CODEC_AUTORUN)
-__attribute__((constructor))
-static void nf_suite_save_codec_autorun(void) {
-    nf_suite_save_codec_run();
-}
-#endif
