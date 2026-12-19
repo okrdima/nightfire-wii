@@ -7,6 +7,8 @@
 #include <string.h>
 
 void goldfish_ctx_init(GoldfishContext *gc) {
+    /* Also clears the derived campfire_light (M2): it is recomputed by the
+     * first sim_tick(), so a zeroed slot is never observable as "lit". */
     memset(gc, 0, sizeof *gc);
 }
 

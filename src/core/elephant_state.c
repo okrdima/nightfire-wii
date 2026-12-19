@@ -16,6 +16,8 @@ BalanceConfig balance_config_default(void) {
     cfg.fuel_max = 100.0f;
     cfg.base_drain_per_sec = 1.0f;
     cfg.difficulty_factor = 0.05f;
+    cfg.campfire_light_radius_max = 18.0f;
+    cfg.campfire_light_intensity_max = 1.0f;
     cfg.carry_limit = 3u;
     cfg.stoke_min = 15.0f;
     cfg.stoke_max = 30.0f;
@@ -32,9 +34,21 @@ void elephant_state_init(ElephantState *es, u32 world_seed) {
 }
 
 void elephant_state_tick(ElephantState *es) {
-    es->session_time_sec += SIM_DT_SEC; /* fixed operation order (research D8) */
-    if (es->campfire_fuel < es->balance.fuel_min)
-        es->campfire_fuel = es->balance.fuel_min;
-    else if (es->campfire_fuel > es->balance.fuel_max)
-        es->campfire_fuel = es->balance.fuel_max;
+    const BalanceConfig *cfg = &es->balance;
+
+    /* FR-008/009/010 pinned order (research D1):
+     *   1. drain from the PRE-increment session_time_sec
+     *   2. subtract drain * SIM_DT_SEC
+     *   3. clamp to [fuel_min, fuel_max]
+     *   4. session_time_sec += SIM_DT_SEC
+     * The order is load-bearing: tick 0 decays at exactly base_drain_per_sec. */
+    const f32 drain = cfg->base_drain_per_sec
+                    + es->session_time_sec * cfg->difficulty_factor;
+    f32 fuel = es->campfire_fuel - drain * SIM_DT_SEC;
+    if (fuel < cfg->fuel_min)
+        fuel = cfg->fuel_min;
+    else if (fuel > cfg->fuel_max)
+        fuel = cfg->fuel_max;
+    es->campfire_fuel = fuel;
+    es->session_time_sec += SIM_DT_SEC;
 }

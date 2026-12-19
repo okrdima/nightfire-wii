@@ -9,6 +9,7 @@
 #include "test_harness.h"
 
 #include "balance_config.h"
+#include "campfire_light.h"
 #include "core_types.h"
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
@@ -40,6 +41,8 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_F(100.0f, cfg.fuel_max);
     ASSERT_EQ_F(1.0f, cfg.base_drain_per_sec);
     ASSERT_EQ_F(0.05f, cfg.difficulty_factor);
+    ASSERT_EQ_F(18.0f, cfg.campfire_light_radius_max);
+    ASSERT_EQ_F(1.0f, cfg.campfire_light_intensity_max);
     ASSERT_EQ_INT(3, cfg.carry_limit);
     ASSERT_EQ_F(15.0f, cfg.stoke_min);
     ASSERT_EQ_F(30.0f, cfg.stoke_max);
@@ -52,6 +55,8 @@ TEST(test_balance_config_validation_invariants) {
     ASSERT_TRUE(cfg.analog_deadzone > 0.0f && cfg.analog_deadzone < 1.0f);
     ASSERT_TRUE(cfg.tick_hz > 0);
     ASSERT_TRUE(cfg.world_half_size > 0.0f);
+    ASSERT_TRUE(cfg.campfire_light_radius_max > 0.0f);
+    ASSERT_TRUE(cfg.campfire_light_intensity_max >= 0.0f);
     ASSERT_TRUE(cfg.stoke_min <= cfg.stoke_max);
 }
 
@@ -95,9 +100,10 @@ TEST(test_elephant_state_seeds_valid_distinct_stable) {
 
 TEST(test_elephant_state_size_layout) {
     /* Exact layout pin: no padding surprises and no room for extra fields.
-     * u32 + 3×f32 + 64×12-byte StaticProp + 48-byte BalanceConfig = 832. */
-    ASSERT_EQ_INT(832, (int)sizeof(ElephantState));
-    ASSERT_EQ_INT(48, (int)sizeof(BalanceConfig));
+     * M2: u32 + 3×f32 + 64×12-byte StaticProp + 56-byte BalanceConfig
+     * (M1's 48 + the two M2 campfire-light endpoints) = 840. */
+    ASSERT_EQ_INT(840, (int)sizeof(ElephantState));
+    ASSERT_EQ_INT(56, (int)sizeof(BalanceConfig));
     ASSERT_EQ_INT(12, (int)sizeof(StaticProp));
 }
 
@@ -107,7 +113,8 @@ TEST(test_elephant_state_tick_time_and_fuel_clamp) {
     for (int i = 0; i < 60; i++)
         elephant_state_tick(&es);
     ASSERT_NEAR(1.0f, es.session_time_sec, 1e-4f); /* 60 × 1/60 */
-    ASSERT_EQ_F(100.0f, es.campfire_fuel);         /* no decay in M1 */
+    /* M2: default config drains ~1.016/s over the first second (FR-008). */
+    ASSERT_NEAR(98.9754f, es.campfire_fuel, 1e-3f);
     ASSERT_TRUE(es.session_time_sec >= 0.0f);
 
     es.campfire_fuel = -5.0f;
@@ -135,12 +142,14 @@ TEST(test_goldfish_ctx_init_erases_prior_session) {
 }
 
 TEST(test_goldfish_ctx_layout) {
-    /* Exact layout pin — no seed/record/fuel field can fit in the bucket. */
+    /* Exact layout pin — no seed/record/fuel field can fit in the bucket.
+     * M2 appends the derived CampfireLight (8 bytes) after player. */
     ASSERT_EQ_INT(28, (int)sizeof(SimInput));
     ASSERT_EQ_INT(32, (int)sizeof(Spark));
     ASSERT_EQ_INT(24, (int)sizeof(FrameTelemetry));
     ASSERT_EQ_INT(24, (int)sizeof(PlayerTransform));
-    ASSERT_EQ_INT(5120, (int)sizeof(GoldfishContext));
+    ASSERT_EQ_INT(8, (int)sizeof(CampfireLight));
+    ASSERT_EQ_INT(5128, (int)sizeof(GoldfishContext));
 }
 
 TEST(test_input_history_ring_wraps_at_32) {

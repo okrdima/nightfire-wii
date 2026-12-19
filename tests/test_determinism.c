@@ -46,7 +46,9 @@ TEST(test_bit_identical_3600_tick_runs) {
     ASSERT_MEM_EQ(&ga, &gb, sizeof ga);
     ASSERT_EQ_U32(3600u, (u32)ga.telemetry.tick_index);
     ASSERT_NEAR(60.0f, ea.session_time_sec, 0.05f); /* 3600 × 1/60 */
-    ASSERT_EQ_F(100.0f, ea.campfire_fuel);          /* no decay in M1 */
+    /* M2: with the default config the fire is extinguished by tick ~2,780,
+     * well inside 60 s (FR-008/009). */
+    ASSERT_EQ_F(0.0f, ea.campfire_fuel);
 }
 
 TEST(test_distinct_seeds_diverge_but_stay_stable) {

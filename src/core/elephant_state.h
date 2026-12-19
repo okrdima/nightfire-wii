@@ -31,9 +31,11 @@ typedef struct ElephantState {
  * still yields a non-degenerate stream. Pure w.r.t. its arguments. */
 void elephant_state_init(ElephantState *es, u32 world_seed);
 
-/* Per-tick persistent updates: session_time_sec += SIM_DT_SEC and fuel clamp.
- * M1 performs time + clamp only; fuel decay arrives M2 behind this entry
- * point. Deterministic; no side channels. */
+/* Per-tick persistent update (FR-008/009/010). Exact operation order
+ * (research D1): drain = base_drain_per_sec + session_time_sec *
+ * difficulty_factor using the PRE-increment session_time_sec; subtract
+ * drain * SIM_DT_SEC; clamp campfire_fuel to [fuel_min, fuel_max];
+ * session_time_sec += SIM_DT_SEC. Deterministic; no side channels. */
 void elephant_state_tick(ElephantState *es);
 
 #endif /* NF_CORE_ELEPHANT_STATE_H */

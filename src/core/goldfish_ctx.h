@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 
+#include "campfire_light.h"
 #include "core_types.h"
 #include "sim.h" /* SimInput boundary type */
 
@@ -46,6 +47,7 @@ typedef struct GoldfishContext {
     u16             visible_count;                /* occupancy of the list */
     FrameTelemetry  telemetry;
     PlayerTransform player;
+    CampfireLight   campfire_light; /* M2: derived each tick, never persisted */
 } GoldfishContext;
 
 /* Zero/initialize the whole context for a new session. After this call no
