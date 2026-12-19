@@ -8,6 +8,7 @@
  */
 #include <gccore.h>
 #include <grrlib.h>
+#include <grrlib/GRRLIB_private.h> /* GRRLIB_InitSystemFont/ExitSystemFont */
 #include <ogc/lwp_watchdog.h>
 #include <wiiuse/wpad.h>
 
@@ -33,6 +34,13 @@ int main(void) {
     VIDEO_Init();
     GRRLIB_Init();
     GRRLIB_SetBackgroundColour(PLATFORM_BG_R, PLATFORM_BG_G, PLATFORM_BG_B, PLATFORM_BG_A);
+
+    /* HUD text path (research D5): 0 = system font ready. Any failure puts
+     * platform_render_frame on its primitive fuel-bar fallback. */
+    const int font_rc = GRRLIB_InitSystemFont();
+    platform_render_set_hud_text_ok(font_rc == 0);
+    if (font_rc != 0)
+        GRRLIB_GeckoPrintf("hud: GRRLIB_InitSystemFont failed (%d)\n", font_rc);
 
     WPAD_Init();
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
@@ -78,13 +86,14 @@ int main(void) {
         }
 
         goldfish_record_frame(&g_goldfish, ticks_run, overrun);
-        platform_render_frame(&g_goldfish);
+        platform_render_frame(&g_elephant, &g_goldfish);
         GRRLIB_Render(); /* single present point per frame */
 
         if (input.buttons_held & WPAD_BUTTON_HOME)
             break;
     }
 
+    GRRLIB_ExitSystemFont(); /* before GRRLIB_Exit() (contract boot order) */
     GRRLIB_Exit();
     return 0;
 }

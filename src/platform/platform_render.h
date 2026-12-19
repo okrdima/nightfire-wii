@@ -1,9 +1,13 @@
-/* platform_render.h — GRRLIB 3D scene built from the read-only Goldfish state
- * (contracts/platform-interface.md). Platform → core dependency direction only.
+/* platform_render.h — GRRLIB 3D scene + HUD overlay built from read-only core
+ * state (contracts/platform-interface.md). Platform → core dependency
+ * direction only: this layer never assigns to ElephantState or GoldfishContext.
  */
 #ifndef NF_PLATFORM_RENDER_H
 #define NF_PLATFORM_RENDER_H
 
+#include <stdbool.h>
+
+#include "elephant_state.h"
 #include "goldfish_ctx.h"
 
 /* M1 night palette + scene geometry (named; no magic numbers in draw code). */
@@ -19,8 +23,21 @@
 #define PLATFORM_CAMERA_BACK        12.0f
 #define PLATFORM_CAMERA_LOOK_Y      0.5f
 
-/* Render one frame from the (read-only) goldfish context. Never presents:
- * main.c owns the single GRRLIB_Render() per frame. */
-void platform_render_frame(const GoldfishContext *gc);
+/* M2 HUD layout (contracts/platform-interface.md). */
+#define PLATFORM_HUD_X           24
+#define PLATFORM_HUD_Y           24
+#define PLATFORM_HUD_LINE_H      30
+#define PLATFORM_HUD_FONT_SIZE   20
+#define PLATFORM_HUD_COLOR       0xF2E6C8FFu
+#define PLATFORM_HUD_BAR_W       240
+#define PLATFORM_HUD_BAR_H       12
+
+/* Records whether GRRLIB_InitSystemFont() succeeded (0). When false the HUD
+ * degrades to a primitive fuel bar instead of drawing garbage/crashing. */
+void platform_render_set_hud_text_ok(bool ok);
+
+/* Draw the 3D scene and the HUD overlay from read-only core state.
+ * Never presents: main.c owns the single GRRLIB_Render() per frame. */
+void platform_render_frame(const ElephantState *es, const GoldfishContext *gc);
 
 #endif /* NF_PLATFORM_RENDER_H */
