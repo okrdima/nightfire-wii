@@ -1,0 +1,90 @@
+/* main.c — Wii platform entry point: boot sequence + fixed 60 Hz frame loop
+ * (contracts/platform-interface.md, research D6/D9).
+ *
+ * All hardware I/O lives under src/platform/; simulation math and state live
+ * in src/core/. This file never assigns ElephantState fields directly — it
+ * only calls elephant_state_init / sim_tick and reads GoldfishContext through
+ * platform_render_frame().
+ */
+#include <gccore.h>
+#include <grrlib.h>
+#include <ogc/lwp_watchdog.h>
+#include <wiiuse/wpad.h>
+
+#include "elephant_state.h"
+#include "goldfish_ctx.h"
+#include "platform_input.h"
+#include "platform_render.h"
+#include "sim.h"
+
+/* Fixed M1 world seed (deterministic session; SC-003). */
+#define M1_WORLD_SEED 0x4E465749u
+
+/* Static state instances: Wii homebrew convention, no heap in the frame path. */
+static ElephantState g_elephant;
+static GoldfishContext g_goldfish;
+
+int main(void) {
+    SimInput input = {0};
+    f32 accumulator = 0.0f;
+    u64 last_time;
+
+    /* Boot order (contracts/platform-interface.md). */
+    VIDEO_Init();
+    GRRLIB_Init();
+    GRRLIB_SetBackgroundColour(PLATFORM_BG_R, PLATFORM_BG_G, PLATFORM_BG_B, PLATFORM_BG_A);
+
+    WPAD_Init();
+    WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
+
+    GRRLIB_Camera3dSettings(0.0f, PLATFORM_CAMERA_HEIGHT, PLATFORM_CAMERA_BACK,
+                            0.0f, 1.0f, 0.0f,
+                            0.0f, PLATFORM_CAMERA_LOOK_Y, 0.0f);
+    GRRLIB_3dMode(0.5f, 60.0f, 62.0f, false, true);
+
+    elephant_state_init(&g_elephant, M1_WORLD_SEED);
+    goldfish_ctx_init(&g_goldfish);
+
+    last_time = gettime();
+
+    for (;;) {
+        VIDEO_WaitVSync();
+
+        /* Elapsed time drives a fixed-step accumulator; core never reads a clock. */
+        const u64 now = gettime();
+        const f32 elapsed = (f32)diff_ticks(last_time, now) / (f32)PPC_TIMER_CLOCK;
+        last_time = now;
+        accumulator += elapsed;
+
+        /* Poll input once per frame; all catch-up ticks consume this sample. */
+        platform_input_poll(&input);
+
+        u16 ticks_run = 0u;
+        while (ticks_run < (u16)MAX_CATCHUP_TICKS &&
+               (accumulator >= SIM_DT_SEC || ticks_run == 0u)) {
+            sim_tick(&g_elephant, &g_goldfish, &input);
+            ticks_run++;
+            if (accumulator >= SIM_DT_SEC)
+                accumulator -= SIM_DT_SEC;
+            else
+                accumulator = 0.0f;
+        }
+
+        bool overrun = false;
+        if (accumulator >= SIM_DT_SEC) {
+            /* Still behind after MAX_CATCHUP_TICKS: drop surplus work. */
+            overrun = true;
+            accumulator = 0.0f;
+        }
+
+        goldfish_record_frame(&g_goldfish, ticks_run, overrun);
+        platform_render_frame(&g_goldfish);
+        GRRLIB_Render(); /* single present point per frame */
+
+        if (input.buttons_held & WPAD_BUTTON_HOME)
+            break;
+    }
+
+    GRRLIB_Exit();
+    return 0;
+}

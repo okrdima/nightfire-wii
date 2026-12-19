@@ -1,0 +1,325 @@
+/* US2 — EGM state structure tests (T020, data-model.md).
+ *
+ * Per-field value/size/invariant assertions for BalanceConfig defaults,
+ * ElephantState initial state, GoldfishContext ring invariants, and the
+ * deterministic RNG. These encode the data-model contracts.
+ */
+#include <string.h>
+
+#include "test_harness.h"
+
+#include "balance_config.h"
+#include "core_types.h"
+#include "elephant_state.h"
+#include "goldfish_ctx.h"
+#include "rng.h"
+#include "sim.h"
+
+/* ---- constants ----------------------------------------------------------- */
+
+TEST(test_constants_frozen) {
+    ASSERT_EQ_INT(60, TICK_HZ);
+    ASSERT_EQ_INT(64, MAX_PROPS);
+    ASSERT_EQ_INT(128, MAX_PARTICLES);
+    ASSERT_EQ_INT(32, MAX_VISIBLE);
+    ASSERT_EQ_INT(32, INPUT_HISTORY);
+    ASSERT_EQ_INT(4, MAX_CATCHUP_TICKS);
+    ASSERT_EQ_F(1.0f / 60.0f, SIM_DT_SEC);
+}
+
+/* ---- BalanceConfig (data-model §2) -------------------------------------- */
+
+TEST(test_balance_config_defaults) {
+    BalanceConfig cfg = balance_config_default();
+    ASSERT_EQ_INT(60, cfg.tick_hz);
+    ASSERT_EQ_F(0.15f, cfg.analog_deadzone);
+    ASSERT_EQ_F(8.0f, cfg.player_speed_units_per_sec);
+    ASSERT_EQ_F(30.0f, cfg.world_half_size);
+    ASSERT_EQ_F(100.0f, cfg.fuel_start);
+    ASSERT_EQ_F(0.0f, cfg.fuel_min);
+    ASSERT_EQ_F(100.0f, cfg.fuel_max);
+    ASSERT_EQ_F(1.0f, cfg.base_drain_per_sec);
+    ASSERT_EQ_F(0.05f, cfg.difficulty_factor);
+    ASSERT_EQ_INT(3, cfg.carry_limit);
+    ASSERT_EQ_F(15.0f, cfg.stoke_min);
+    ASSERT_EQ_F(30.0f, cfg.stoke_max);
+}
+
+TEST(test_balance_config_validation_invariants) {
+    BalanceConfig cfg = balance_config_default();
+    ASSERT_TRUE(cfg.fuel_min < cfg.fuel_start);
+    ASSERT_TRUE(cfg.fuel_start <= cfg.fuel_max);
+    ASSERT_TRUE(cfg.analog_deadzone > 0.0f && cfg.analog_deadzone < 1.0f);
+    ASSERT_TRUE(cfg.tick_hz > 0);
+    ASSERT_TRUE(cfg.world_half_size > 0.0f);
+    ASSERT_TRUE(cfg.stoke_min <= cfg.stoke_max);
+}
+
+/* ---- ElephantState (data-model §3/§4) ------------------------------------ */
+
+TEST(test_elephant_state_init_seed_zero) {
+    ElephantState es;
+    memset(&es, 0xAA, sizeof es); /* garbage must be fully overwritten */
+    elephant_state_init(&es, 0u);
+    ASSERT_EQ_U32(0u, es.world_seed);
+    ASSERT_EQ_F(0.0f, es.session_time_sec);
+    ASSERT_EQ_F(0.0f, es.best_time_sec);
+    ASSERT_EQ_F(100.0f, es.campfire_fuel);
+    for (int i = 0; i < MAX_PROPS; i++) {
+        ASSERT_EQ_F(0.0f, es.static_props[i].x);
+        ASSERT_EQ_F(0.0f, es.static_props[i].z);
+        ASSERT_EQ_INT(0, (int)es.static_props[i].kind);
+        ASSERT_EQ_INT(0, (int)es.static_props[i].active);
+    }
+    BalanceConfig def = balance_config_default();
+    ASSERT_MEM_EQ(&def, &es.balance, sizeof def);
+}
+
+TEST(test_elephant_state_init_seed_max) {
+    ElephantState es;
+    memset(&es, 0x55, sizeof es);
+    elephant_state_init(&es, UINT32_MAX);
+    ASSERT_EQ_U32(UINT32_MAX, es.world_seed);
+    ASSERT_EQ_F(0.0f, es.session_time_sec);
+    ASSERT_EQ_F(100.0f, es.campfire_fuel);
+}
+
+TEST(test_elephant_state_seeds_valid_distinct_stable) {
+    ElephantState a, b, c;
+    elephant_state_init(&a, 0u);
+    elephant_state_init(&b, UINT32_MAX);
+    elephant_state_init(&c, 0u);
+    ASSERT_TRUE(memcmp(&a, &b, sizeof a) != 0); /* distinct states */
+    ASSERT_MEM_EQ(&a, &c, sizeof a);            /* stable re-init */
+}
+
+TEST(test_elephant_state_size_layout) {
+    /* Exact layout pin: no padding surprises and no room for extra fields.
+     * u32 + 3×f32 + 64×12-byte StaticProp + 48-byte BalanceConfig = 832. */
+    ASSERT_EQ_INT(832, (int)sizeof(ElephantState));
+    ASSERT_EQ_INT(48, (int)sizeof(BalanceConfig));
+    ASSERT_EQ_INT(12, (int)sizeof(StaticProp));
+}
+
+TEST(test_elephant_state_tick_time_and_fuel_clamp) {
+    ElephantState es;
+    elephant_state_init(&es, 42u);
+    for (int i = 0; i < 60; i++)
+        elephant_state_tick(&es);
+    ASSERT_NEAR(1.0f, es.session_time_sec, 1e-4f); /* 60 × 1/60 */
+    ASSERT_EQ_F(100.0f, es.campfire_fuel);         /* no decay in M1 */
+    ASSERT_TRUE(es.session_time_sec >= 0.0f);
+
+    es.campfire_fuel = -5.0f;
+    elephant_state_tick(&es);
+    ASSERT_EQ_F(0.0f, es.campfire_fuel); /* clamped to fuel_min */
+
+    es.campfire_fuel = 150.0f;
+    elephant_state_tick(&es);
+    ASSERT_EQ_F(100.0f, es.campfire_fuel); /* clamped to fuel_max */
+}
+
+/* ---- GoldfishContext (data-model §6/§7/§8/§9) ---------------------------- */
+
+TEST(test_goldfish_ctx_init_erases_prior_session) {
+    GoldfishContext gc;
+    memset(&gc, 0x5A, sizeof gc); /* stale prior-session values */
+    goldfish_ctx_init(&gc);
+    static const GoldfishContext zero_gc; /* zero-initialized reference */
+    ASSERT_MEM_EQ(&zero_gc, &gc, sizeof gc);
+    ASSERT_EQ_U32(0u, gc.input_head);
+    ASSERT_EQ_U32(0u, gc.spark_head);
+    ASSERT_EQ_INT(0, (int)gc.visible_count);
+    ASSERT_EQ_U32(0u, (u32)gc.telemetry.tick_index);
+    ASSERT_FALSE(gc.player.aim_valid);
+}
+
+TEST(test_goldfish_ctx_layout) {
+    /* Exact layout pin — no seed/record/fuel field can fit in the bucket. */
+    ASSERT_EQ_INT(28, (int)sizeof(SimInput));
+    ASSERT_EQ_INT(32, (int)sizeof(Spark));
+    ASSERT_EQ_INT(24, (int)sizeof(FrameTelemetry));
+    ASSERT_EQ_INT(24, (int)sizeof(PlayerTransform));
+    ASSERT_EQ_INT(5120, (int)sizeof(GoldfishContext));
+}
+
+TEST(test_input_history_ring_wraps_at_32) {
+    ElephantState es;
+    GoldfishContext gc;
+    elephant_state_init(&es, 7u);
+    goldfish_ctx_init(&gc);
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    for (int i = 0; i < 40; i++) {
+        in.move_x = (f32)(i % 10) * 0.05f;
+        in.move_z = -(f32)(i % 7) * 0.05f;
+        sim_tick(&es, &gc, &in);
+    }
+    ASSERT_EQ_U32(40u % INPUT_HISTORY, gc.input_head); /* 8 */
+    ASSERT_EQ_INT(40, (int)gc.telemetry.tick_index);
+    /* slot 0 overwritten by tick 32, slot 7 by tick 39; slot 8 keeps tick 8 */
+    ASSERT_EQ_F((f32)(32 % 10) * 0.05f, gc.input_history[0].move_x);
+    ASSERT_EQ_F((f32)(39 % 10) * 0.05f, gc.input_history[7].move_x);
+    ASSERT_EQ_F((f32)(8 % 10) * 0.05f, gc.input_history[8].move_x);
+}
+
+TEST(test_spark_pool_capacity_and_init) {
+    GoldfishContext gc;
+    goldfish_ctx_init(&gc);
+    ASSERT_EQ_INT(MAX_PARTICLES, (int)(sizeof gc.sparks / sizeof gc.sparks[0]));
+    ASSERT_EQ_U32(0u, gc.spark_head);
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        ASSERT_EQ_INT(0, (int)gc.sparks[i].active);
+        ASSERT_EQ_F(0.0f, gc.sparks[i].life_sec);
+    }
+}
+
+TEST(test_visible_set_is_player_only_in_m1) {
+    ElephantState es;
+    GoldfishContext gc;
+    elephant_state_init(&es, 1u);
+    goldfish_ctx_init(&gc);
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    sim_tick(&es, &gc, &in);
+    ASSERT_EQ_INT(1, (int)gc.visible_count);
+    ASSERT_EQ_INT(0, (int)gc.visible_entity_ids[0]); /* player entity id */
+    ASSERT_TRUE(gc.visible_count <= MAX_VISIBLE);
+}
+
+TEST(test_goldfish_record_frame_updates_telemetry) {
+    GoldfishContext gc;
+    goldfish_ctx_init(&gc);
+    goldfish_record_frame(&gc, 2u, false);
+    ASSERT_EQ_INT(2, (int)gc.telemetry.catchup_ticks);
+    ASSERT_EQ_U32(0u, gc.telemetry.overrun_count);
+    ASSERT_EQ_U32(0u, gc.telemetry.input_dropped_count);
+    goldfish_record_frame(&gc, 4u, true);
+    ASSERT_EQ_INT(4, (int)gc.telemetry.catchup_ticks);
+    ASSERT_EQ_U32(1u, gc.telemetry.overrun_count);
+    ASSERT_EQ_U32(1u, gc.telemetry.input_dropped_count);
+    ASSERT_EQ_U32(0u, (u32)gc.telemetry.tick_index); /* no sim advance */
+}
+
+TEST(test_player_aim_valid_mirrors_input) {
+    ElephantState es;
+    GoldfishContext gc;
+    elephant_state_init(&es, 3u);
+    goldfish_ctx_init(&gc);
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    in.aim_valid = true;
+    in.aim_screen_x = 512.0f;
+    in.aim_screen_y = 384.0f;
+    sim_tick(&es, &gc, &in);
+    ASSERT_TRUE(gc.player.aim_valid);
+    in.aim_valid = false;
+    sim_tick(&es, &gc, &in);
+    ASSERT_FALSE(gc.player.aim_valid);
+}
+
+TEST(test_player_yaw_follows_aim_vector) {
+    ElephantState es;
+    GoldfishContext gc;
+    elephant_state_init(&es, 5u);
+    goldfish_ctx_init(&gc);
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    in.aim_valid = true;
+    in.aim_screen_x = 768.0f; /* +0.5 normalized: aim to the player's right */
+    in.aim_screen_y = 384.0f; /* screen center height */
+    sim_tick(&es, &gc, &in);
+    ASSERT_TRUE(gc.player.aim_valid);
+    ASSERT_TRUE(gc.player.aim_x > gc.player.pos_x);
+    ASSERT_NEAR(0.0f, gc.player.aim_z - gc.player.pos_z, 1e-5f);
+    ASSERT_NEAR(1.5707964f, gc.player.yaw, 1e-4f); /* +X → π/2 */
+}
+
+TEST(test_goldfish_independent_of_world_seed) {
+    /* FR-005: no seed/record/fuel state may live in or flow into the
+     * goldfish bucket. Same inputs + different world seeds ⇒ identical gc. */
+    ElephantState ea, eb;
+    GoldfishContext ga, gb;
+    elephant_state_init(&ea, 0u);
+    elephant_state_init(&eb, UINT32_MAX);
+    goldfish_ctx_init(&ga);
+    goldfish_ctx_init(&gb);
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    in.aim_valid = true;
+    in.aim_screen_x = 700.0f;
+    in.aim_screen_y = 300.0f;
+    for (int i = 0; i < 120; i++) {
+        in.move_x = 0.3f + (f32)(i % 5) * 0.05f;
+        in.move_z = -0.2f + (f32)(i % 3) * 0.05f;
+        sim_tick(&ea, &ga, &in);
+        sim_tick(&eb, &gb, &in);
+    }
+    ASSERT_MEM_EQ(&ga, &gb, sizeof ga);
+}
+
+/* ---- CoreRng (data-model §11, research D8) ------------------------------ */
+
+TEST(test_rng_seed_zero_is_non_degenerate) {
+    CoreRng rng;
+    core_rng_seed(&rng, 0u);
+    ASSERT_TRUE(rng.state != 0u);
+    u32 first = core_rng_next_u32(&rng);
+    u32 second = core_rng_next_u32(&rng);
+    ASSERT_TRUE(first != 0u);
+    ASSERT_TRUE(second != first);
+}
+
+TEST(test_rng_distinct_seeds_distinct_streams) {
+    CoreRng a, b;
+    core_rng_seed(&a, 0u);
+    core_rng_seed(&b, UINT32_MAX);
+    bool differs = false;
+    for (int i = 0; i < 16; i++) {
+        if (core_rng_next_u32(&a) != core_rng_next_u32(&b))
+            differs = true;
+    }
+    ASSERT_TRUE(differs);
+}
+
+TEST(test_rng_is_deterministic) {
+    CoreRng a, b;
+    core_rng_seed(&a, 12345u);
+    core_rng_seed(&b, 12345u);
+    for (int i = 0; i < 100; i++)
+        ASSERT_EQ_U32(core_rng_next_u32(&a), core_rng_next_u32(&b));
+}
+
+TEST(test_rng_next_f32_range) {
+    CoreRng rng;
+    core_rng_seed(&rng, 99u);
+    for (int i = 0; i < 1000; i++) {
+        f32 v = core_rng_next_f32(&rng);
+        ASSERT_TRUE(v >= 0.0f && v < 1.0f);
+    }
+}
+
+void nf_suite_egm_state_run(void) {
+    printf("\n[suite] EGM state\n");
+    RUN_TEST(test_constants_frozen);
+    RUN_TEST(test_balance_config_defaults);
+    RUN_TEST(test_balance_config_validation_invariants);
+    RUN_TEST(test_elephant_state_init_seed_zero);
+    RUN_TEST(test_elephant_state_init_seed_max);
+    RUN_TEST(test_elephant_state_seeds_valid_distinct_stable);
+    RUN_TEST(test_elephant_state_size_layout);
+    RUN_TEST(test_elephant_state_tick_time_and_fuel_clamp);
+    RUN_TEST(test_goldfish_ctx_init_erases_prior_session);
+    RUN_TEST(test_goldfish_ctx_layout);
+    RUN_TEST(test_input_history_ring_wraps_at_32);
+    RUN_TEST(test_spark_pool_capacity_and_init);
+    RUN_TEST(test_visible_set_is_player_only_in_m1);
+    RUN_TEST(test_goldfish_record_frame_updates_telemetry);
+    RUN_TEST(test_player_aim_valid_mirrors_input);
+    RUN_TEST(test_player_yaw_follows_aim_vector);
+    RUN_TEST(test_goldfish_independent_of_world_seed);
+    RUN_TEST(test_rng_seed_zero_is_non_degenerate);
+    RUN_TEST(test_rng_distinct_seeds_distinct_streams);
+    RUN_TEST(test_rng_is_deterministic);
+    RUN_TEST(test_rng_next_f32_range);
+}

@@ -12,3 +12,8 @@ Execute these steps sequentially whenever verifying a milestone or code change:
    mkdir -p build
    clang -std=c11 -Wall -Wextra -Isrc/core tests/test_egm_core.c src/core/*.c -o build/test_core && ./build/test_core
 ```
+
+2. ** Cross-Compile for Wii (devkitPPC):**
+   ```bash
+    make clean && make 
+    ```

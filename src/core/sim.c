@@ -1,0 +1,90 @@
+/* sim.c — fixed-tick driver (contracts/core-api.md, data-model §9).
+ *
+ * Fixed internal order for determinism: elephant tick → input ring push →
+ * player movement/aim → visible set → telemetry. Pure: no heap, no globals,
+ * no wall-clock reads; depends only on the two states + the input sample.
+ */
+#include "sim.h"
+
+#include <math.h>
+
+#include "elephant_state.h"
+#include "goldfish_ctx.h"
+
+void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
+              const SimInput *input) {
+    const BalanceConfig *cfg = &elephant->balance;
+
+    /* 1. Persistent (Elephant) update. */
+    elephant_state_tick(elephant);
+
+    /* 2. Push the raw sample into the input history ring. */
+    goldfish->input_history[goldfish->input_head] = *input;
+    goldfish->input_head = (goldfish->input_head + 1u) % INPUT_HISTORY;
+
+    /* 3. Player movement (FR-007): defensive clamp, deadzone, normalized
+     *    full-speed step, world clamp. Vertical axis never changes. */
+    f32 mx = input->move_x;
+    f32 mz = input->move_z;
+    if (mx < -1.0f)
+        mx = -1.0f;
+    else if (mx > 1.0f)
+        mx = 1.0f;
+    if (mz < -1.0f)
+        mz = -1.0f;
+    else if (mz > 1.0f)
+        mz = 1.0f;
+
+    const f32 mag = hypotf(mx, mz);
+    if (mag > cfg->analog_deadzone) {
+        const f32 step = cfg->player_speed_units_per_sec * SIM_DT_SEC;
+        const f32 half = cfg->world_half_size;
+        f32 px = goldfish->player.pos_x + (mx / mag) * step;
+        f32 pz = goldfish->player.pos_z + (mz / mag) * step;
+        if (px > half)
+            px = half;
+        else if (px < -half)
+            px = -half;
+        if (pz > half)
+            pz = half;
+        else if (pz < -half)
+            pz = -half;
+        goldfish->player.pos_x = px;
+        goldfish->player.pos_z = pz;
+    }
+
+    /* 3b. Aim: project bounded screen coords onto the ground plane and set
+     *     yaw from the player→aim vector (data-model §8). aim_x/aim_z stay
+     *     stale when the IR dot is not tracked. */
+    if (input->aim_valid) {
+        f32 sx = (input->aim_screen_x - AIM_SCREEN_CENTER_X) / AIM_SCREEN_HALF_W;
+        f32 sy = (input->aim_screen_y - AIM_SCREEN_CENTER_Y) / AIM_SCREEN_HALF_H;
+        if (sx < -1.0f)
+            sx = -1.0f;
+        else if (sx > 1.0f)
+            sx = 1.0f;
+        if (sy < -1.0f)
+            sy = -1.0f;
+        else if (sy > 1.0f)
+            sy = 1.0f;
+
+        const f32 reach = cfg->world_half_size * AIM_REACH_FRACTION;
+        goldfish->player.aim_x = goldfish->player.pos_x + sx * reach;
+        goldfish->player.aim_z = goldfish->player.pos_z - sy * reach;
+        goldfish->player.aim_valid = true;
+        if (sx != 0.0f || sy != 0.0f) {
+            const f32 dx = goldfish->player.aim_x - goldfish->player.pos_x;
+            const f32 dz = goldfish->player.aim_z - goldfish->player.pos_z;
+            goldfish->player.yaw = atan2f(dx, dz);
+        }
+    } else {
+        goldfish->player.aim_valid = false;
+    }
+
+    /* 4. Visible set: M1 renders the player only (entity id 0). */
+    goldfish->visible_entity_ids[0] = 0u;
+    goldfish->visible_count = 1u;
+
+    /* 5. Telemetry. */
+    goldfish->telemetry.tick_index++;
+}

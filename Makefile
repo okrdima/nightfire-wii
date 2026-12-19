@@ -1,8 +1,35 @@
-.SUFFIXES:
-ifeq ($(strip $(DEVKITPPC)),)
-$(error "Please set DEVKITPPC in your environment. export DEVKITPPC=/opt/devkitpro/devkitPPC")
-endif
+# Night Fire Wii — single top-level Makefile (one Makefile drives both targets).
+#
+#   make all             cross-compile build/nightfire_wii.dol  (requires devkitPro)
+#   make test            build + run host unit tests with native clang (no devkitPro)
+#   make check-boundary  static grep guards enforcing the core/platform boundary
+#   make clean           remove build/ entirely
+#   make help            print the target table
+#
+# Normative contract: specs/001-engine-skeleton/contracts/build-targets.md
+# The DEVKITPPC guard lives inside the Wii branch (research D10), so host
+# targets parse and run on machines without devkitPro (FR-002). `make` with
+# no arguments still builds the .dol (back-compat).
 
+.SUFFIXES:
+
+ifeq ($(strip $(DEVKITPPC)),)
+
+# --- devkitPro unavailable: Wii target off, host targets stay usable --------
+# `all` reproduces the original parse-time guard's message at run time.
+.PHONY: all clean
+all:
+	@echo "Please set DEVKITPPC in your environment. export DEVKITPPC=/opt/devkitpro/devkitPPC" >&2
+	@exit 1
+
+clean:
+	@echo clean ...
+	@rm -fr build
+
+else
+
+# --- Wii binary: recursive wii_rules build, byte-compatible with the --------
+# --- verified baseline (regression guard: FR-001) ----------------------------
 include $(DEVKITPPC)/wii_rules
 
 TARGET      := nightfire_wii
@@ -70,3 +97,51 @@ $(OUTPUT).elf: $(OFILES)
 -include $(DEPENDS)
 
 endif
+endif
+
+# --- Host test runner (FR-002 / SC-001) --------------------------------------
+# Native clang only — no devkitPro include paths or environment. That absence
+# is what makes any hardware header in src/core/ a fatal compile error (D2).
+
+CC_HOST     ?= clang
+HOST_CFLAGS := -std=c11 -Wall -Wextra -Werror -g -ffp-contract=off -Isrc -Isrc/core
+HOST_DIR    := build/host
+HOST_BIN    := $(HOST_DIR)/nightfire_host_tests
+
+.PHONY: test
+test:
+	@mkdir -p $(HOST_DIR)
+	$(CC_HOST) $(HOST_CFLAGS) $(wildcard src/core/*.c) $(wildcard tests/*.c) -o $(HOST_BIN)
+	./$(HOST_BIN)
+
+# --- Static boundary guards (research D2) -------------------------------------
+# Each guard prints its rule name; a violation lists file:line and fails.
+
+.PHONY: check-boundary
+check-boundary:
+	@echo "guard 1/3: hardware headers in core"
+	@if grep -rnE '#include[[:space:]]*[<"](gccore\.h|ogc|wiiuse/|grrlib)' src/core/; then \
+		echo "FAIL guard 1: hardware header found in src/core/ — core must build without devkitPro (FR-003)" >&2; \
+		exit 1; \
+	fi
+	@echo "guard 2/3: heap allocation anywhere in core or platform frame code"
+	@if grep -rnE '\b(malloc|calloc|realloc|free)[[:space:]]*\(' src/core/ src/platform/; then \
+		echo "FAIL guard 2: heap call found — allocation is banned in core and platform frame code" >&2; \
+		exit 1; \
+	fi
+	@echo "guard 3/3: banned nondeterminism sources in core"
+	@if grep -rnE '\b(rand|srand|time|clock|gettimeofday|mach_absolute_time)[[:space:]]*\(' src/core/; then \
+		echo "FAIL guard 3: nondeterministic source found in core — use the seeded CoreRng only" >&2; \
+		exit 1; \
+	fi
+	@echo "check-boundary: PASS (3/3 guards)"
+
+.PHONY: help
+help:
+	@echo "Night Fire Wii build targets:"
+	@echo ""
+	@echo "  all              cross-compile build/nightfire_wii.dol (requires DEVKITPPC)"
+	@echo "  test             build + run host unit tests with clang (no devkitPro needed)"
+	@echo "  check-boundary   grep guards: core purity, no heap, no nondeterminism"
+	@echo "  clean            remove build/ entirely"
+	@echo "  help             print this table"
