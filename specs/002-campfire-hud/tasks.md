@@ -25,7 +25,7 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 **Purpose**: Shared tunables that later phases read. No behaviour change yet.
 
-- [ ] T001 Add `campfire_light_radius_max` (18.0f) and `campfire_light_intensity_max` (1.0f) fields to `BalanceConfig` and set them in `balance_config_default()` in `src/core/balance_config.h` and `src/core/balance_config.c`
+- [X] T001 Add `campfire_light_radius_max` (18.0f) and `campfire_light_intensity_max` (1.0f) fields to `BalanceConfig` and set them in `balance_config_default()` in `src/core/balance_config.h` and `src/core/balance_config.c`
 
 ---
 
@@ -35,8 +35,8 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T002 Add `CampfireLight campfire_light;` as the last field of `GoldfishContext` in `src/core/goldfish_ctx.h` (include `campfire_light.h`) and zero it in `goldfish_ctx_init()` in `src/core/goldfish_ctx.c`
-- [ ] T003 Create `tests/test_fuel_decay.c`, `tests/test_campfire_light.c`, `tests/test_hud_format.c` with empty `nf_suite_*_run(void)` entry points, and register all three in `tests/test_main.c` so `make test` stays green between phases
+- [X] T002 Add `CampfireLight campfire_light;` as the last field of `GoldfishContext` in `src/core/goldfish_ctx.h` (include `campfire_light.h`) and zero it in `goldfish_ctx_init()` in `src/core/goldfish_ctx.c`
+- [X] T003 Create `tests/test_fuel_decay.c`, `tests/test_campfire_light.c`, `tests/test_hud_format.c` with empty `nf_suite_*_run(void)` entry points, and register all three in `tests/test_main.c` so `make test` stays green between phases
 
 **Checkpoint**: `env -u DEVKITPPC -u DEVKITPRO make test` passes with three additional (empty) suites.
 
@@ -50,12 +50,12 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 ### Tests for User Story 1 (write first, must fail) ⚠️
 
-- [ ] T004 [P] [US1] Add decay tests to `tests/test_fuel_decay.c`: 600 ticks ⇒ `87.50417 ± 1e-4`; clamp to exactly `0.0f` and never negative; clamp at `fuel_max` when seeded above it; `session_time_sec == 3600 × SIM_DT_SEC` after 3,600 ticks; two 3,600-tick states `memcmp`-identical; first-zero tick within ±1 of the closed-form root (FR-008/009/010, SC-005/006)
+- [X] T004 [P] [US1] Add decay tests to `tests/test_fuel_decay.c`: 600 ticks ⇒ `87.50417 ± 1e-4`; clamp to exactly `0.0f` and never negative; clamp at `fuel_max` when seeded above it; `session_time_sec == 3600 × SIM_DT_SEC` after 3,600 ticks; two 3,600-tick states `memcmp`-identical; first-zero tick within ±1 of the closed-form root (FR-008/009/010, SC-005/006)
 
 ### Implementation for User Story 1
 
-- [ ] T005 [US1] Implement the decay law in `elephant_state_tick()` in `src/core/elephant_state.c` in the pinned order (drain from pre-increment `session_time_sec` → subtract `drain × SIM_DT_SEC` → clamp → `session_time_sec += SIM_DT_SEC`) and update the header comment in `src/core/elephant_state.h`
-- [ ] T006 [US1] Run `env -u DEVKITPPC -u DEVKITPRO make test` and `make check-boundary`; confirm T004 passes and the M1 determinism suite is still green
+- [X] T005 [US1] Implement the decay law in `elephant_state_tick()` in `src/core/elephant_state.c` in the pinned order (drain from pre-increment `session_time_sec` → subtract `drain × SIM_DT_SEC` → clamp → `session_time_sec += SIM_DT_SEC`) and update the header comment in `src/core/elephant_state.h`
+- [X] T006 [US1] Run `env -u DEVKITPPC -u DEVKITPRO make test` and `make check-boundary`; confirm T004 passes and the M1 determinism suite is still green
 
 **Checkpoint**: US1 is complete and independently verifiable on the host.
 
@@ -69,13 +69,13 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 ### Tests for User Story 3 (write first, must fail) ⚠️
 
-- [ ] T007 [P] [US3] Add formatting tests to `tests/test_hud_format.c`: `100.0→"100 / 100"`, `87.504→"87 / 100"`, `0.0→"0 / 100"`; time `0.0→"00:00"`, `59.99→"00:59"`, `3599.0→"59:59"`, `6000.0→"99:59"`; best `0.0→"Best: --:--"`, `92.4→"Best: 01:32"`; every buffer NUL-terminated and never written past capacity (FR-012)
+- [X] T007 [P] [US3] Add formatting tests to `tests/test_hud_format.c`: `100.0→"100 / 100"`, `87.504→"87 / 100"`, `0.0→"0 / 100"`; time `0.0→"00:00"`, `59.99→"00:59"`, `3599.0→"59:59"`, `6000.0→"99:59"`; best `0.0→"Best: --:--"`, `92.4→"Best: 01:32"`; every buffer NUL-terminated and never written past capacity (FR-012)
 
 ### Implementation for User Story 3
 
-- [ ] T008 [P] [US3] Implement `hud_format_time`, `hud_format_fuel`, and `hud_snapshot_build` in `src/core/hud_format.h` and `src/core/hud_format.c` with manual digit emission (no `stdio.h`), truncating percent, and the `99:59` clamp
-- [ ] T009 [US3] Change `platform_render_frame` to `(const ElephantState *es, const GoldfishContext *gc)` in `src/platform/platform_render.h` / `src/platform/platform_render.c`, add the `PLATFORM_HUD_*` constants, and draw the three `HudSnapshot` lines after `GRRLIB_2dMode()`
-- [ ] T010 [US3] Add `GRRLIB_InitSystemFont()` / `GRRLIB_ExitSystemFont()` to `src/platform/main.c`, keep the single `GRRLIB_Render()` per frame, pass `&g_elephant` to the render call, and implement the no-font fallback fuel bar in `src/platform/platform_render.c`
+- [X] T008 [P] [US3] Implement `hud_format_time`, `hud_format_fuel`, and `hud_snapshot_build` in `src/core/hud_format.h` and `src/core/hud_format.c` with manual digit emission (no `stdio.h`), truncating percent, and the `99:59` clamp
+- [X] T009 [US3] Change `platform_render_frame` to `(const ElephantState *es, const GoldfishContext *gc)` in `src/platform/platform_render.h` / `src/platform/platform_render.c`, add the `PLATFORM_HUD_*` constants, and draw the three `HudSnapshot` lines after `GRRLIB_2dMode()`
+- [X] T010 [US3] Add `GRRLIB_InitSystemFont()` / `GRRLIB_ExitSystemFont()` to `src/platform/main.c`, keep the single `GRRLIB_Render()` per frame, pass `&g_elephant` to the render call, and implement the no-font fallback fuel bar in `src/platform/platform_render.c`
 
 **Checkpoint**: US1 + US3 work together; HUD reflects live fuel and timer on Dolphin.
 
@@ -89,13 +89,13 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 ### Tests for User Story 2 (write first, must fail) ⚠️
 
-- [ ] T011 [P] [US2] Add mapping tests to `tests/test_campfire_light.c`: `fuel=100 ⇒ (18.0, 1.0)`, `fuel=50 ⇒ (9.0, 0.5)`, `fuel=0 ⇒ (0.0, 0.0)`, out-of-range fuel clamps, and monotonic non-increase across 0…100 (FR-011)
+- [X] T011 [P] [US2] Add mapping tests to `tests/test_campfire_light.c`: `fuel=100 ⇒ (18.0, 1.0)`, `fuel=50 ⇒ (9.0, 0.5)`, `fuel=0 ⇒ (0.0, 0.0)`, out-of-range fuel clamps, and monotonic non-increase across 0…100 (FR-011)
 
 ### Implementation for User Story 2
 
-- [ ] T012 [P] [US2] Implement `campfire_light_from_fuel()` in `src/core/campfire_light.h` and `src/core/campfire_light.c` as a pure linear map using the `BalanceConfig` endpoints
-- [ ] T013 [US2] Insert step 1b in `sim_tick()` in `src/core/sim.c`: after `elephant_state_tick()`, set `goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel, &elephant->balance)`
-- [ ] T014 [US2] Replace the literal diffuse-light parameters in `src/platform/platform_render.c` with `gc->campfire_light.radius` / `.intensity` and confirm zero fuel leaves only the ambient light
+- [X] T012 [P] [US2] Implement `campfire_light_from_fuel()` in `src/core/campfire_light.h` and `src/core/campfire_light.c` as a pure linear map using the `BalanceConfig` endpoints
+- [X] T013 [US2] Insert step 1b in `sim_tick()` in `src/core/sim.c`: after `elephant_state_tick()`, set `goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel, &elephant->balance)`
+- [X] T014 [US2] Replace the literal diffuse-light parameters in `src/platform/platform_render.c` with `gc->campfire_light.radius` / `.intensity` and confirm zero fuel leaves only the ambient light
 
 **Checkpoint**: All three stories are functional together; the light tracks the HUD bar.
 
@@ -105,10 +105,10 @@ Single project: `src/core/` (hardware-free), `src/platform/` (Wii I/O), `tests/`
 
 **Purpose**: Hardware evidence, docs, and the milestone gate.
 
-- [ ] T015 [P] Dolphin spike for the HUD font: verify `GRRLIB_InitSystemFont()` renders text under Dolphin; if it fails, embed a redistributable TTF in `assets/` (bin2s is already wired via `DATA := assets`) and switch `src/platform/platform_render.c` to `GRRLIB_LoadTTF` + `GRRLIB_PrintfTTF` per research D5
-- [ ] T016 [P] Record measured evidence in `specs/002-campfire-hud/quickstart.md` (fuel at 600 ticks, first-zero tick, observed Dolphin behaviour) and update the M1 comment in `src/core/elephant_state.h` that says fuel decay "arrives M2"
-- [ ] T017 Run the full milestone gate: `make clean && make all`, `env -u DEVKITPPC -u DEVKITPRO make test`, `make check-boundary`, and the Dolphin checks V4–V5; confirm zero warnings and no GX FIFO errors
-- [ ] T018 Mark M2 tasks complete in `specs/002-campfire-hud/tasks.md` with the gate results (test count, `.dol` size/hash, Dolphin observations) and commit the milestone
+- [X] T015 [P] Dolphin spike for the HUD font: verify `GRRLIB_InitSystemFont()` renders text under Dolphin; if it fails, embed a redistributable TTF in `assets/` (bin2s is already wired via `DATA := assets`) and switch `src/platform/platform_render.c` to `GRRLIB_LoadTTF` + `GRRLIB_PrintfTTF` per research D5
+- [X] T016 [P] Record measured evidence in `specs/002-campfire-hud/quickstart.md` (fuel at 600 ticks, first-zero tick, observed Dolphin behaviour) and update the M1 comment in `src/core/elephant_state.h` that says fuel decay "arrives M2"
+- [X] T017 Run the full milestone gate: `make clean && make all`, `env -u DEVKITPPC -u DEVKITPRO make test`, `make check-boundary`, and the Dolphin checks V4–V5; confirm zero warnings and no GX FIFO errors
+- [X] T018 Mark M2 tasks complete in `specs/002-campfire-hud/tasks.md` with the gate results (test count, `.dol` size/hash, Dolphin observations) and commit the milestone
 
 ---
 
@@ -193,3 +193,15 @@ platform files, which are shared hotspots.
 - Verify tests fail before implementing (T004, T007, T011)
 - Commit after each phase checkpoint
 - Avoid: writing fuel/time arithmetic in `src/platform/*`; storing `HudSnapshot` in either EGM struct
+
+---
+
+## M2 Gate Results (recorded 2026-12-19, T017–T018)
+
+- **Host tests:** `env -u DEVKITPPC -u DEVKITPRO make test` → **54 test(s) run, 0 failed, 0 assertion failure(s)** (suites: fuel decay, campfire light, hud format, M1 EGM/determinism).
+- **Boundary:** `make check-boundary` → `PASS (3/3 guards)`; `grep -rn "stdio.h" src/core/` → no match.
+- **Wii build:** `make clean && make all` → **0 warnings**, `build/nightfire_wii.dol` **1,519,296 bytes**, sha256 `8c953e8357ada5414fe9b38a61939e1c0eb5c57b89bc91a3f0d25745fc2d6553`.
+- **T015 font spike:** `GRRLIB_InitSystemFont()` returns 0 under Dolphin and `GRRLIB_PrintfSystemFont()` renders all three HUD lines; TTF fallback not needed.
+- **Dolphin V4 (default config, 1,130 frames, 832×480):** frame 30 `98 / 100` · `00:01` · `Best: --:--` (wide halo); frame 400 `74 / 100` · `00:17`; frame 700 `44 / 100` · `00:31`; frame 900 `19 / 100` · `00:40`; frame 1120 `0 / 100` · `00:48` (fire out, only ambient light, player cube still visible). HUD lines update live, all glyphs render, no flicker/garbage, no GX FIFO corruption.
+- **Dolphin V5 (scratch `base_drain_per_sec = 8.0f`, reverted):** light halo visibly shrinks and dims with fuel `86 → 53 → 11 → 0`; at `0 / 100` only ambient remains.
+- **Quickstart evidence:** recorded in `specs/002-campfire-hud/quickstart.md` ("M2 Implementation Evidence").

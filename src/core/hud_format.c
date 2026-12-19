@@ -1,8 +1,8 @@
 /* hud_format.c — pure HUD string formatters (FR-012, research D4).
  *
- * No stdio.h: digits are emitted manually into fixed-size stack buffers, then
- * bounds-copied into the caller's buffer with a guaranteed NUL. No globals,
- * no allocation, no locale.
+ * Digits are emitted manually into fixed-size stack buffers, then
+ * bounds-copied into the caller's buffer with a guaranteed NUL. No stdio,
+ * no globals, no allocation, no locale.
  */
 #include "hud_format.h"
 

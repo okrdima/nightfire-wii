@@ -115,3 +115,45 @@ Every string is NUL-terminated and no buffer is written past its declared capaci
 - [ ] `HudSnapshot` is a stack local in the render path, never stored in either state.
 - [ ] `hud_snapshot_build()` and `campfire_light_from_fuel()` are pure (no globals, no
       I/O, no allocation).
+
+---
+
+## M2 Implementation Evidence (recorded 2026-12-19, T016)
+
+**Host measurements (default `BalanceConfig`, clang `-ffp-contract=off`):**
+
+| tick | `campfire_fuel` | `session_time_sec` |
+|---|---|---|
+| 1 | 99.98332977 | 0.01666667 |
+| 600 | 87.50415802 | 10.00001907 |
+| 2780 | 0.01697780 | 46.33279800 |
+| 2781 | 0.00000000 | 46.34946442 |
+| 3600 | 0.00000000 | 59.99925613 |
+
+- 600 ticks: `87.50415802`, within `1e-4` of the pinned `87.50417` (V6).
+- First-zero tick: **2781**; closed-form root **2780.30** (within ±1, SC-005).
+- `session_time_sec` after 3,600 ticks: `59.99925613` (float accumulation of 3,600 ×
+  `SIM_DT_SEC`; matches `3600 × SIM_DT_SEC` within `1e-3`).
+- Host suite: **54 tests, 0 failed**; `make check-boundary` → PASS (3/3 guards);
+  `grep -rn "stdio" src/core/` → no match.
+
+**V4/V5 Dolphin observations (Dolphin 2609b, 832×480 frames):**
+
+- V4 (default config, 384 frames / ~17 s): HUD lines render top-left in the warm
+  parchment colour as `NN / 100`, `MM:SS`, `Best: --:--`; observed `93 / 100` `00:05`
+  → `81 / 100` `00:13` → `75 / 100` `00:16`. Fuel falls, timer rises, slash/colon/
+  dash glyphs all render; no flicker or garbage.
+- V5 (scratch `base_drain_per_sec = 8.0f`, reverted): `86 / 100` `00:01` wide bright
+  halo → `53 / 100` `00:05` smaller/dimmer → `11 / 100` `00:10` faint glow →
+  `0 / 100` `00:13` fire extinguished, ambient only, player cube still visible
+  (not a black screen). Restored default build re-checked (`95 / 100` `00:03`, halo
+  tracking the bar).
+- **T015 font spike outcome:** `GRRLIB_InitSystemFont()` returns `0` under Dolphin;
+  `GRRLIB_PrintfSystemFont()` renders all three lines correctly. The TTF fallback
+  (`GRRLIB_LoadTTF` + `GRRLIB_PrintfTTF`) was therefore **not** needed; the primitive
+  fuel bar in `platform_render.c` remains only as the defensive degraded path.
+- GX FIFO: no corruption/`Unknown Opcode` symptoms across ~450 dumped frames of 3D +
+  2D overlay (`normalmode = true` retained). Note: this Dolphin build left
+  `Logs/dolphin.log` empty even with `MASTER`/`Video` logging enabled, so absence of
+  FIFO errors is evidenced by clean frame output rather than log lines.
+

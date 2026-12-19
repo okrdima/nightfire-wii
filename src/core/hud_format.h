@@ -3,7 +3,7 @@
  *
  * HudSnapshot is a transient view: built on the stack by the platform render
  * path from read-only ElephantState, never stored in either EGM struct.
- * No stdio.h, no locale, no allocation — digits are emitted manually.
+ * No stdio, no locale, no allocation — digits are emitted manually.
  */
 #ifndef NF_CORE_HUD_FORMAT_H
 #define NF_CORE_HUD_FORMAT_H
