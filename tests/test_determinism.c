@@ -13,6 +13,7 @@
 #include "core_types.h"
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
+#include "prop_scatter.h"
 #include "sim.h"
 
 /* Deterministic integer-driven scripted input (no trig, no wall clock). */
@@ -164,6 +165,63 @@ TEST(test_fuel_clamped_each_tick) {
     ASSERT_EQ_F(0.0f, es.campfire_fuel);
 }
 
+/* ---- M3 seeded prop scattering determinism (FR-015, SC-009) -------------- */
+
+TEST(test_scatter_same_seed_bit_identical) {
+    ElephantState a, b;
+    elephant_state_init(&a, 0x12345678u);
+    elephant_state_init(&b, 0x12345678u);
+    prop_scatter_apply(&a);
+    prop_scatter_apply(&b);
+    ASSERT_MEM_EQ(a.static_props, b.static_props, sizeof a.static_props);
+    ASSERT_MEM_EQ(&a, &b, sizeof a);
+}
+
+TEST(test_scatter_100_runs_bit_identical) {
+    StaticProp first[MAX_PROPS];
+    StaticProp cur[MAX_PROPS];
+    const ScatterConfig cfg = scatter_config_default();
+    const u32 n0 = prop_scatter_generate(first, 0xC0FFEEu, &cfg, 30.0f);
+    ASSERT_EQ_U32(32u, n0);
+    for (int run = 0; run < 100; run++) {
+        const u32 n = prop_scatter_generate(cur, 0xC0FFEEu, &cfg, 30.0f);
+        ASSERT_EQ_U32(n0, n);
+        ASSERT_MEM_EQ(first, cur, sizeof first);
+    }
+}
+
+TEST(test_scatter_distinct_seeds_differ) {
+    ElephantState a, b, c;
+    elephant_state_init(&a, 0u);
+    elephant_state_init(&b, UINT32_MAX);
+    elephant_state_init(&c, 0x12345678u);
+    prop_scatter_apply(&a);
+    prop_scatter_apply(&b);
+    prop_scatter_apply(&c);
+    ASSERT_TRUE(memcmp(a.static_props, b.static_props,
+                       sizeof a.static_props) != 0);
+    ASSERT_TRUE(memcmp(a.static_props, c.static_props,
+                       sizeof a.static_props) != 0);
+    ASSERT_TRUE(memcmp(b.static_props, c.static_props,
+                       sizeof a.static_props) != 0);
+}
+
+TEST(test_scatter_seed_edge_cases_non_degenerate) {
+    const u32 seeds[2] = {0u, UINT32_MAX};
+    const ScatterConfig cfg = scatter_config_default();
+    for (int s = 0; s < 2; s++) {
+        ElephantState es;
+        elephant_state_init(&es, seeds[s]);
+        prop_scatter_apply(&es);
+        u32 active = 0u;
+        for (int i = 0; i < MAX_PROPS; i++) {
+            if (es.static_props[i].active)
+                active++;
+        }
+        ASSERT_EQ_U32(cfg.prop_count, active);
+    }
+}
+
 void nf_suite_determinism_run(void) {
     printf("\n[suite] determinism\n");
     RUN_TEST(test_bit_identical_3600_tick_runs);
@@ -174,4 +232,8 @@ void nf_suite_determinism_run(void) {
     RUN_TEST(test_move_input_clamped_defensively);
     RUN_TEST(test_position_clamped_to_world_bounds);
     RUN_TEST(test_fuel_clamped_each_tick);
+    RUN_TEST(test_scatter_same_seed_bit_identical);
+    RUN_TEST(test_scatter_100_runs_bit_identical);
+    RUN_TEST(test_scatter_distinct_seeds_differ);
+    RUN_TEST(test_scatter_seed_edge_cases_non_degenerate);
 }

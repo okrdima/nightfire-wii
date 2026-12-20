@@ -13,6 +13,7 @@
 #include "core_types.h"
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
+#include "prop_scatter.h"
 #include "rng.h"
 #include "sim.h"
 
@@ -308,6 +309,179 @@ TEST(test_rng_next_f32_range) {
     }
 }
 
+/* ---- prop scattering (M3, FR-015/FR-016, research D1–D6) ---------------- */
+
+TEST(test_scatter_config_defaults_frozen) {
+    ScatterConfig cfg = scatter_config_default();
+    ASSERT_EQ_U32(32u, cfg.prop_count);
+    ASSERT_EQ_F(2.0f, cfg.min_spacing);
+    ASSERT_EQ_F(4.0f, cfg.exclusion_radius);
+    ASSERT_EQ_F(0.25f, cfg.log_fraction);
+    ASSERT_EQ_U32(32u, cfg.max_attempts_per_prop);
+    /* validation invariants (data-model §2) */
+    ASSERT_TRUE(cfg.min_spacing > 0.0f);
+    ASSERT_TRUE(cfg.exclusion_radius >= 0.0f);
+    ASSERT_TRUE(cfg.log_fraction >= 0.0f && cfg.log_fraction <= 1.0f);
+    ASSERT_TRUE(cfg.prop_count <= (u32)MAX_PROPS);
+    ASSERT_TRUE(cfg.max_attempts_per_prop > 0u);
+}
+
+TEST(test_scatter_positions_inside_clearing_outside_exclusion) {
+    ElephantState es;
+    elephant_state_init(&es, 0x5EED1234u);
+    prop_scatter_apply(&es);
+    const f32 half = es.balance.world_half_size;
+    const ScatterConfig cfg = scatter_config_default();
+    const f32 excl2 = cfg.exclusion_radius * cfg.exclusion_radius;
+    u32 placed = 0u;
+    for (int i = 0; i < MAX_PROPS; i++) {
+        if (!es.static_props[i].active)
+            continue;
+        placed++;
+        const f32 x = es.static_props[i].x;
+        const f32 z = es.static_props[i].z;
+        ASSERT_TRUE(x >= -half && x <= half);
+        ASSERT_TRUE(z >= -half && z <= half);
+        ASSERT_TRUE(x * x + z * z >= excl2); /* boundary-inclusive (D6) */
+    }
+    ASSERT_EQ_U32(cfg.prop_count, placed);
+}
+
+TEST(test_scatter_minimum_spacing_holds) {
+    ElephantState es;
+    elephant_state_init(&es, 0x5EED1234u);
+    prop_scatter_apply(&es);
+    const ScatterConfig cfg = scatter_config_default();
+    const f32 spacing2 = cfg.min_spacing * cfg.min_spacing;
+    for (int i = 0; i < MAX_PROPS; i++) {
+        if (!es.static_props[i].active)
+            continue;
+        for (int j = i + 1; j < MAX_PROPS; j++) {
+            if (!es.static_props[j].active)
+                continue;
+            const f32 dx = es.static_props[i].x - es.static_props[j].x;
+            const f32 dz = es.static_props[i].z - es.static_props[j].z;
+            ASSERT_TRUE(dx * dx + dz * dz >= spacing2);
+        }
+    }
+}
+
+TEST(test_scatter_count_and_flags) {
+    ElephantState es;
+    elephant_state_init(&es, 42u);
+    prop_scatter_apply(&es);
+    const ScatterConfig cfg = scatter_config_default();
+    u32 placed = 0u;
+    for (int i = 0; i < MAX_PROPS; i++) {
+        if (es.static_props[i].active) {
+            placed++;
+            ASSERT_TRUE(es.static_props[i].kind == 0u ||
+                        es.static_props[i].kind == 1u);
+        }
+    }
+    ASSERT_EQ_U32(cfg.prop_count, placed);
+}
+
+TEST(test_scatter_capacity_clamped_no_overflow) {
+    typedef struct GuardedProps {
+        StaticProp props[MAX_PROPS];
+        u32 canary;
+    } GuardedProps;
+    GuardedProps g;
+    memset(&g, 0xA5, sizeof g); /* poison */
+    g.canary = 0xDEADBEEFu;
+    ScatterConfig cfg = scatter_config_default();
+    cfg.prop_count = (u32)MAX_PROPS + 10u;
+    const u32 placed = prop_scatter_generate(g.props, 7u, &cfg, 30.0f);
+    ASSERT_EQ_U32((u32)MAX_PROPS, placed);
+    ASSERT_EQ_U32(0xDEADBEEFu, g.canary);
+    for (int i = 0; i < MAX_PROPS; i++)
+        ASSERT_EQ_INT(1, g.props[i].active);
+}
+
+TEST(test_scatter_tail_zeroed_below_count) {
+    StaticProp props[MAX_PROPS];
+    memset(props, 0xCC, sizeof props); /* poison to prove zero-fill */
+    ScatterConfig cfg = scatter_config_default();
+    cfg.prop_count = 5u;
+    const u32 placed = prop_scatter_generate(props, 11u, &cfg, 30.0f);
+    ASSERT_EQ_U32(5u, placed);
+    for (int i = 0; i < 5; i++)
+        ASSERT_EQ_INT(1, props[i].active);
+    for (int i = 5; i < MAX_PROPS; i++) {
+        ASSERT_EQ_F(0.0f, props[i].x);
+        ASSERT_EQ_F(0.0f, props[i].z);
+        ASSERT_EQ_INT(0, props[i].kind);
+        ASSERT_EQ_INT(0, props[i].active);
+    }
+}
+
+TEST(test_scatter_kind_fractions_extremes) {
+    StaticProp props[MAX_PROPS];
+    ScatterConfig cfg = scatter_config_default();
+    cfg.log_fraction = 0.0f;
+    u32 n = prop_scatter_generate(props, 5u, &cfg, 30.0f);
+    ASSERT_EQ_U32(cfg.prop_count, n);
+    for (u32 i = 0; i < n; i++)
+        ASSERT_EQ_INT(0, props[i].kind);
+    cfg.log_fraction = 1.0f;
+    n = prop_scatter_generate(props, 5u, &cfg, 30.0f);
+    ASSERT_EQ_U32(cfg.prop_count, n);
+    for (u32 i = 0; i < n; i++)
+        ASSERT_EQ_INT(1, props[i].kind);
+}
+
+TEST(test_scatter_apply_pure_and_idempotent) {
+    ElephantState es;
+    elephant_state_init(&es, 0xCAFEBABEu);
+    es.session_time_sec = 12.5f;
+    es.campfire_fuel = 77.25f;
+    es.best_time_sec = 3.5f;
+    for (int i = 0; i < 10; i++)
+        elephant_state_tick(&es);
+
+    ElephantState before = es;
+    prop_scatter_apply(&es);
+    /* static_props changed ... */
+    ASSERT_TRUE(memcmp(before.static_props, es.static_props,
+                       sizeof es.static_props) != 0);
+    /* ... and nothing else did */
+    ASSERT_EQ_U32(before.world_seed, es.world_seed);
+    ASSERT_EQ_F(before.best_time_sec, es.best_time_sec);
+    ASSERT_EQ_F(before.session_time_sec, es.session_time_sec);
+    ASSERT_EQ_F(before.campfire_fuel, es.campfire_fuel);
+    ASSERT_MEM_EQ(&before.balance, &es.balance, sizeof es.balance);
+    /* idempotent per seed */
+    StaticProp first[MAX_PROPS];
+    memcpy(first, es.static_props, sizeof first);
+    prop_scatter_apply(&es);
+    ASSERT_MEM_EQ(first, es.static_props, sizeof first);
+}
+
+TEST(test_scatter_custom_config_deterministic) {
+    ScatterConfig cfg = scatter_config_default();
+    cfg.prop_count = 16u;
+    cfg.min_spacing = 3.0f;
+    cfg.exclusion_radius = 5.0f;
+    cfg.log_fraction = 0.5f;
+    StaticProp a[MAX_PROPS], b[MAX_PROPS];
+    const u32 na = prop_scatter_generate(a, 0xABCDEF01u, &cfg, 30.0f);
+    const u32 nb = prop_scatter_generate(b, 0xABCDEF01u, &cfg, 30.0f);
+    ASSERT_EQ_U32(16u, na);
+    ASSERT_EQ_U32(na, nb);
+    ASSERT_MEM_EQ(a, b, sizeof a);
+    /* custom geometry rules honored */
+    const f32 spacing2 = cfg.min_spacing * cfg.min_spacing;
+    for (u32 i = 0; i < na; i++) {
+        ASSERT_EQ_INT(1, a[i].active);
+        for (u32 j = i + 1u; j < na; j++) {
+            const f32 dx = a[i].x - a[j].x;
+            const f32 dz = a[i].z - a[j].z;
+            ASSERT_TRUE(dx * dx + dz * dz >= spacing2);
+        }
+    }
+}
+
 void nf_suite_egm_state_run(void) {
     printf("\n[suite] EGM state\n");
     RUN_TEST(test_constants_frozen);
@@ -331,4 +505,13 @@ void nf_suite_egm_state_run(void) {
     RUN_TEST(test_rng_distinct_seeds_distinct_streams);
     RUN_TEST(test_rng_is_deterministic);
     RUN_TEST(test_rng_next_f32_range);
+    RUN_TEST(test_scatter_config_defaults_frozen);
+    RUN_TEST(test_scatter_positions_inside_clearing_outside_exclusion);
+    RUN_TEST(test_scatter_minimum_spacing_holds);
+    RUN_TEST(test_scatter_count_and_flags);
+    RUN_TEST(test_scatter_capacity_clamped_no_overflow);
+    RUN_TEST(test_scatter_tail_zeroed_below_count);
+    RUN_TEST(test_scatter_kind_fractions_extremes);
+    RUN_TEST(test_scatter_apply_pure_and_idempotent);
+    RUN_TEST(test_scatter_custom_config_deterministic);
 }
