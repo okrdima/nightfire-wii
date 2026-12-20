@@ -8,6 +8,8 @@
 
 #include <string.h> /* NULL */
 
+#include "goldfish_ctx.h"
+
 #define HUD_TMP_CAP 16u
 
 /* Clamp that also maps NaN to the low endpoint (defensive; inputs are f32). */
@@ -83,12 +85,22 @@ void hud_format_time(f32 seconds, char *out, u32 cap) {
     copy_out(out, cap, tmp, len);
 }
 
+void hud_format_carried(u32 carried, u32 limit, char *out, u32 cap) {
+    char tmp[HUD_TMP_CAP];
+    u32 len = put_uint(tmp, carried, 0u);
+    tmp[len++] = '/';
+    len += put_uint(tmp + len, limit, 0u);
+    copy_out(out, cap, tmp, len);
+}
+
 void hud_snapshot_build(const ElephantState *es, HudSnapshot *out) {
     if (es == NULL || out == NULL)
         return;
 
     hud_format_fuel(es->campfire_fuel, out->fuel_text, HUD_TEXT_FUEL);
     hud_format_time(es->session_time_sec, out->timer_text, HUD_TEXT_TIME);
+    hud_format_carried(0u, es->balance.carry_limit, out->carried_text,
+                       HUD_TEXT_CARRIED);
 
     if (es->best_time_sec <= 0.0f) {
         static const char placeholder[] = "Best: --:--";
@@ -107,4 +119,14 @@ void hud_snapshot_build(const ElephantState *es, HudSnapshot *out) {
             tmp[len++] = time_buf[i];
         copy_out(out->best_text, HUD_TEXT_BEST, tmp, len);
     }
+}
+
+void hud_snapshot_build_gc(const ElephantState *es, const GoldfishContext *gc,
+                           HudSnapshot *out) {
+    if (es == NULL || out == NULL)
+        return;
+    hud_snapshot_build(es, out);
+    const u32 carried = (gc != NULL) ? gc->carried_count : 0u;
+    hud_format_carried(carried, es->balance.carry_limit, out->carried_text,
+                       HUD_TEXT_CARRIED);
 }

@@ -13,6 +13,9 @@
 
 #define GROUND_COLOR  0x1D2A1EFFu /* low-poly night grass, RGBA */
 #define PLAYER_COLOR  0xFF8A3CFFu /* warm player cube, RGBA     */
+#define BRANCH_COLOR  0x8A5A32FFu /* wood prop kind 0, RGBA     */
+#define LOG_COLOR     0x5C3A21FFu /* wood prop kind 1, RGBA     */
+#define SPARK_COLOR   0xFFC040FFu /* stoke spark particle, RGBA */
 #define AMBIENT_LIGHT 0x30343CFFu /* cool night ambient, RGBA   */
 #define DIFFUSE_LIGHT 0xFFF4E0FFu /* campfire warm diffuse, RGBA */
 
@@ -100,9 +103,31 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
         GRRLIB_ObjectView(0.0f, 0.0f, 0.0f, -90.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
         GRRLIB_DrawTessPanel(ground_size, 1.0f, ground_size, 1.0f, true, GROUND_COLOR);
 
+        /* M3 wood props: read-only static_props, active slots only. */
+        for (u32 i = 0u; i < (u32)MAX_PROPS; i++) {
+            const StaticProp *p = &es->static_props[i];
+            if (!p->active)
+                continue;
+            const bool is_log = (p->kind == 1u);
+            const f32 size = is_log ? PLATFORM_PROP_LOG_SIZE
+                                    : PLATFORM_PROP_BRANCH_SIZE;
+            GRRLIB_ObjectView(p->x, size * 0.5f, p->z, 0.0f, 0.0f, 0.0f,
+                              1.0f, 1.0f, 1.0f);
+            GRRLIB_DrawCube(size, true, is_log ? LOG_COLOR : BRANCH_COLOR);
+        }
+
         /* Player cube: M1 visible set is the player (entity id 0) only. */
         GRRLIB_ObjectView(px, PLATFORM_PLAYER_Y, pz, 0.0f, yaw, 0.0f, 1.0f, 1.0f, 1.0f);
         GRRLIB_DrawCube(PLATFORM_PLAYER_CUBE_SIZE, true, PLAYER_COLOR);
+
+        /* M3 sparks: active ring-pool particles, read-only Goldfish state. */
+        for (u32 i = 0u; i < (u32)MAX_PARTICLES; i++) {
+            const Spark *s = &gc->sparks[i];
+            if (!s->active)
+                continue;
+            GRRLIB_ObjectView(s->x, s->y, s->z, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+            GRRLIB_DrawCube(PLATFORM_SPARK_SIZE, true, SPARK_COLOR);
+        }
     }
 
     /* ---- 2. Restore 2D projection for the overlay (research D7) --------- */
@@ -110,7 +135,7 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
 
     /* ---- 3. HUD: pure core formatting of read-only ElephantState --------- */
     HudSnapshot snap; /* stack local, never stored in either EGM struct */
-    hud_snapshot_build(es, &snap);
+    hud_snapshot_build_gc(es, gc, &snap);
 
     if (g_hud_text_ok) {
         GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_Y,
@@ -122,6 +147,9 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
         GRRLIB_PrintfSystemFont(PLATFORM_HUD_X,
                                 PLATFORM_HUD_Y + 2 * PLATFORM_HUD_LINE_H,
                                 snap.best_text, PLATFORM_HUD_FONT_SIZE,
+                                PLATFORM_HUD_COLOR);
+        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_CARRIED_Y,
+                                snap.carried_text, PLATFORM_HUD_FONT_SIZE,
                                 PLATFORM_HUD_COLOR);
     } else {
         draw_hud_fallback_bar(es, gc);

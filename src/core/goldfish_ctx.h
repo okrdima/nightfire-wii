@@ -16,6 +16,7 @@
 #define MAX_VISIBLE 32
 #define INPUT_HISTORY 32
 #define MAX_CATCHUP_TICKS 4
+#define MAX_CARRIED 8 /* fixed storage bound; BalanceConfig.carry_limit caps it */
 
 typedef struct Spark {
     f32 x, y, z;    /* position        */
@@ -48,6 +49,8 @@ typedef struct GoldfishContext {
     FrameTelemetry  telemetry;
     PlayerTransform player;
     CampfireLight   campfire_light; /* M2: derived each tick, never persisted */
+    u16             carried_kinds[MAX_CARRIED]; /* M3: transient held wood kinds (LIFO) */
+    u32             carried_count;              /* M3: 0..min(carry_limit, MAX_CARRIED) */
 } GoldfishContext;
 
 /* Zero/initialize the whole context for a new session. After this call no

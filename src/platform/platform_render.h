@@ -31,6 +31,12 @@
 #define PLATFORM_HUD_COLOR       0xF2E6C8FFu
 #define PLATFORM_HUD_BAR_W       240
 #define PLATFORM_HUD_BAR_H       12
+#define PLATFORM_HUD_CARRIED_Y   438 /* bottom-left carried logs (PRD §5) */
+
+/* M3 prop / spark presentation constants (read-only draw code). */
+#define PLATFORM_PROP_BRANCH_SIZE 0.50f
+#define PLATFORM_PROP_LOG_SIZE    0.70f
+#define PLATFORM_SPARK_SIZE       0.12f
 
 /* Records whether GRRLIB_InitSystemFont() succeeded (0). When false the HUD
  * degrades to a primitive fuel bar instead of drawing garbage/crashing. */

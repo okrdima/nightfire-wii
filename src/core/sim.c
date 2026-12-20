@@ -12,6 +12,8 @@
 #include "campfire_light.h"
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
+#include "spark.h"
+#include "wood_gathering.h"
 
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input) {
@@ -44,7 +46,12 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
 
     const f32 mag = hypotf(mx, mz);
     if (mag > cfg->analog_deadzone) {
-        const f32 step = cfg->player_speed_units_per_sec * SIM_DT_SEC;
+        /* PRD §2: carrying wood slows movement slightly. Multiplier is
+         * derived from BalanceConfig and clamped defensively. */
+        f32 slow = 1.0f - cfg->carry_slow_per_prop * (f32)goldfish->carried_count;
+        if (slow < 0.1f)
+            slow = 0.1f;
+        const f32 step = cfg->player_speed_units_per_sec * slow * SIM_DT_SEC;
         const f32 half = cfg->world_half_size;
         f32 px = goldfish->player.pos_x + (mx / mag) * step;
         f32 pz = goldfish->player.pos_z + (mz / mag) * step;
@@ -87,6 +94,21 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
     } else {
         goldfish->player.aim_valid = false;
     }
+
+    /* 3c. M3 spark particle update (Goldfish only). Existing particles age
+     *     before any new burst is emitted below. */
+    spark_update(goldfish, cfg);
+
+    /* 3d. M3 gather/stoke action on A-button press (FR-017/FR-018/FR-019):
+     *     context-sensitive — stoke near the fire with wood, else pickup. */
+    if ((input->buttons_down & SIM_BUTTON_INTERACT) != 0u)
+        wood_handle_interact(elephant, goldfish, goldfish->player.pos_x,
+                             goldfish->player.pos_z);
+
+    /* 3e. Recompute the derived light so a stoke relights in the same tick
+     *     (FR-011; light is a pure function of current fuel). */
+    goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel,
+                                                        &elephant->balance);
 
     /* 4. Visible set: M1 renders the player only (entity id 0). */
     goldfish->visible_entity_ids[0] = 0u;

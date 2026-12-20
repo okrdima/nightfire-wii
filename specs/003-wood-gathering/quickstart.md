@@ -137,8 +137,35 @@ or platform file writes `static_props`; no Goldfish field is touched.
   session start; props are not yet rendered (platform follow-up), so the
   layout itself is verified by the host determinism suite (SC-009) rather
   than visually.
-- **Spec coverage note:** this merge delivers **US1 only** (FR-015, FR-016
-  intent via `ScatterConfig`, FR-020/FR-021 scatter slice). US2 (FR-017/018,
-  SC-010/011) and US3 (FR-019, SC-012) remain **unimplemented**; the lane
-  deferred them because the wiring files were read-only. They now need a
-  follow-up lane on `master` (shared files are editable there).
+- **US1 merge scope:** the lane commit delivered US1 only (FR-015, FR-016
+  intent via `ScatterConfig`, FR-020/FR-021 scatter slice).
+
+## Post-merge completion on master (2026-12-20)
+
+- **FR-016 resolved:** scatter tunables folded into `BalanceConfig`
+  (`prop_count`, `prop_min_spacing`, `prop_exclusion_radius`,
+  `prop_log_fraction`, `prop_max_attempts`); `ScatterConfig` removed; US1
+  layout unchanged.
+- **US2 implemented:** `src/core/wood_gathering.h/.c` — nearest-prop pickup
+  (inclusive range), carry cap `3` enforced in transitions, branch +15 / log
+  +30 stoke clamped at 100, A-button context action wired in `sim_tick`,
+  carry speed penalty. Carry stack lives in `GoldfishContext` (`MAX_CARRIED=8`,
+  `carried_count`).
+- **US3 implemented:** `src/core/spark.h/.c` — deterministic 16-particle
+  burst, lifetimes 0.25–0.60 s, gravity update, ring-pool wrap at
+  `MAX_PARTICLES=128`; Goldfish-only writes.
+- **Platform:** props and sparks rendered as low-poly cubes; bottom-left
+  carried HUD `C/L`.
+- **Host suite:** `env -u DEVKITPPC -u DEVKITPRO make test` → **102 test(s)
+  run, 0 failed, 0 assertion failure(s)** (83 post-US1 + 19 in
+  `tests/test_wood_gathering.c`). `make check-boundary` → `PASS (3/3 guards)`.
+- **Wii build:** `make clean && make all` → 0 warnings; `.dol` 1,525,696 bytes
+  sha256 `0e4cced12be448ad7fc49e34dbdfb704c1cbc4227b392a54a860b654c29fcb61`.
+- **Dolphin:** boot frame shows scattered branch/log props and `0/3` carried
+  HUD; scripted pickup shows `1/3`; stoke shows a visible warm spark burst at
+  the campfire and returns carried to `0/3`, with fuel/light refreshed in the
+  same tick. No crash, no GX FIFO corruption. (The input script was a
+  temporary verification patch, reverted before the final build.)
+- **Coverage:** FR-015/016/017/018/019/020/021 and SC-009/010/011 covered by
+  host tests; SC-012 spark visibility verified in Dolphin (60 fps target
+  preserved by the low-poly cube count).

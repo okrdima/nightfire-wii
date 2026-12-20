@@ -217,3 +217,44 @@ D8).
 | Boundary + capacity rules | D6 (boundary-inclusive; clamp at `MAX_PROPS`) |
 | How new tests run without touching `test_main.c` | D7 (append to existing suites) |
 | Float determinism budget | D8 (squared distances, ordered ops, `memcmp` assertions) |
+
+
+---
+
+## Post-merge resolution on `master` (2026-12-20)
+
+The lane constraints (read-only `balance_config.h`, `sim.c`, `goldfish_ctx.h`,
+`platform/main.c`) were lifted after the US1 merge. The follow-up on `master`
+completed the spec and resolved the recorded deviations:
+
+- **D2/FR-016 resolved:** `ScatterConfig`/`scatter_config_default()` were
+  removed; `prop_count`, `prop_min_spacing`, `prop_exclusion_radius`,
+  `prop_log_fraction`, and `prop_max_attempts` now live in `BalanceConfig`
+  (`balance_config_default()`), and `prop_scatter_generate()` takes
+  `const BalanceConfig *`. Defaults are unchanged (32 / 2.0 / 4.0 / 0.25 / 32),
+  so the US1 layout is bit-identical.
+- **US2 (FR-017/018) implemented:** `src/core/wood_gathering.h/.c` provides
+  `wood_pickup`, `wood_stoke`, `wood_handle_interact`, `wood_near_campfire`.
+  Carry state (`carried_kinds[MAX_CARRIED]`, `carried_count`) lives in
+  `GoldfishContext` (transient, zeroed by `goldfish_ctx_init`). A-button
+  (`SIM_BUTTON_INTERACT = 0x0008`, mirrors `WPAD_BUTTON_A`) is
+  context-sensitive: stoke when near the campfire with carried wood, otherwise
+  pickup nearest prop.
+- **D9 (US2 boundaries/rules, pinned by tests):** pickup and stoke ranges are
+  inclusive (`dist² <= range²`); pickup picks the nearest active prop, lowest
+  index wins ties; carry limit is enforced at the transition
+  (`min(carry_limit, MAX_CARRIED)`); stoke fuel rule is kind-based —
+  branch (kind 0) → `stoke_min` (+15), log (kind 1) → `stoke_max` (+30) —
+  clamped to `[fuel_min, fuel_max]` with excess discarded; stoke consumes one
+  carried prop (LIFO); carrying wood multiplies move speed by
+  `1 - carry_slow_per_prop * carried_count` (floor 0.1).
+- **US3 (FR-019) implemented:** `src/core/spark.h/.c` provides
+  `spark_emit_burst` / `spark_update` / `spark_active_count`; emission uses a
+  function-local `CoreRng` seeded from `(tick_index, spark_head)` so no RNG
+  state is stored in Goldfish and fresh sessions are identical. Burst count
+  (16) and lifetimes (0.25–0.60 s) plus speed/gravity/spawn shape come from
+  `BalanceConfig`; the ring pool overwrites oldest slots modulo `MAX_PARTICLES`.
+- **D10 (platform):** `platform_render.c` draws active props as brown cubes
+  (branch vs log size/colour) and active sparks as small warm cubes in 3D;
+  HUD adds bottom-left carried text `C/L` via `hud_snapshot_build_gc()` while
+  keeping the M2 `hud_snapshot_build()` signature intact.

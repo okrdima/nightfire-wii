@@ -1,46 +1,50 @@
 # Progress
 
-- **Goal:** M3 lane (feat/m3-scatter): plan + tasks + implement deterministic seeded prop scattering for specs/003-wood-gathering; verify `env -u DEVKITPPC -u DEVKITPRO make test && make check-boundary`; commit on feat/m3-scatter.
-- **Updated:** 2026-12-20 11:33
-- **Status:** ready_for_review
-- **Branch / Commit:** feat/m3-scatter @ lane commit on top of f547975 (see `git log -1`)
+- **Goal:** M3 (Wood Gathering) complete on `master`: seeded scatter (US1), pickup/carry/stoke (US2), spark burst (US3), FR-016 tunables in `BalanceConfig`.
+- **Updated:** 2026-12-20 11:40
+- **Status:** complete
+- **Branch / Commit:** master (changes pending commit on top of 05e9650)
 
 ## Plan & State
-- [x] speckit-plan: plan.md, research.md, data-model.md, contracts/{core-api,platform-interface}.md, quickstart.md (no .specify/extensions.yml → no hooks)
-- [x] speckit-tasks: specs/003-wood-gathering/tasks.md (9 tasks, all checked)
-- [x] T001 baseline: 32 tests pass, boundary 3/3
-- [x] T002 src/core/prop_scatter.h (ScatterConfig, scatter_config_default, prop_scatter_generate, prop_scatter_apply)
-- [x] T003 tests/test_egm_state.c: 9 scatter rule/shape tests + RUN_TEST registration
-- [x] T004 tests/test_determinism.c: 4 scatter determinism tests + RUN_TEST registration
-- [x] T005 src/core/prop_scatter.c: bounded rejection sampling on CoreRng; memset zero-fill; clamp MAX_PROPS; apply writes only static_props
-- [x] T006 host tests: 45 test(s) run, 0 failed, 0 assertion failure(s) (32 baseline + 13 new)
-- [x] T007 make check-boundary: PASS (3/3 guards)
-- [x] T008 make all: build/nightfire_wii.dol built (prop_scatter.c cross-compiles)
-- [x] T009 quickstart V1–V6 checks done, tasks.md ticked, PROGRESS.md updated, committed on feat/m3-scatter
+- [x] US1 scatter merged from `feat/m3-scatter` @ c27fb14 (merge f589b80, wiring 05e9650)
+- [x] FR-016 fold: scatter tunables moved into `BalanceConfig`; `ScatterConfig` removed; US1 layout bit-identical
+- [x] US2 core: `src/core/wood_gathering.h/.c` (nearest pickup, inclusive range, carry cap, branch +15 / log +30 stoke clamp 100, A-button context action, carry speed penalty)
+- [x] Goldfish transient carry stack: `MAX_CARRIED=8`, `carried_kinds[]`, `carried_count`; `sizeof(GoldfishContext)=5152`
+- [x] US3 core: `src/core/spark.h/.c` (deterministic burst, lifetimes/count from `BalanceConfig`, ring wrap, gravity/expiry, Goldfish-only writes)
+- [x] `sim.c` wiring: carry penalty, spark update, `SIM_BUTTON_INTERACT` (0x0008 = WPAD_BUTTON_A), same-tick light refresh after stoke
+- [x] HUD: `hud_format_carried`, `hud_snapshot_build_gc`, `carried_text` (M2 `hud_snapshot_build` signature preserved)
+- [x] Platform render: props as branch/log cubes, sparks as warm cubes, bottom-left `C/L` carried text
+- [x] Tests: `tests/test_wood_gathering.c` (19 tests) registered in `test_main.c`; updated layout/config pins and scatter tests to `BalanceConfig`
+- [x] Gates: 102 tests pass, boundary PASS 3/3, Wii build 0 warnings
+- [x] Dolphin: props + `0/3` HUD at boot; scripted pickup `1/3`; stoke spark burst + `0/3` (temp script reverted)
 
 ## Key Files Touched
-- `src/core/prop_scatter.h` — NEW scatter API + ScatterConfig
-- `src/core/prop_scatter.c` — NEW pure generator + apply
-- `tests/test_egm_state.c` — +9 scatter rule/shape tests
-- `tests/test_determinism.c` — +4 scatter determinism tests
-- `specs/003-wood-gathering/{plan,research,data-model,quickstart,tasks}.md` — plan artifacts
-- `specs/003-wood-gathering/contracts/{core-api,platform-interface}.md` — contracts
-- `PROGRESS.md` — this file
+- `src/core/balance_config.h`, `elephant_state.c` — M3 tunables/defaults
+- `src/core/prop_scatter.h/.c` — FR-016 fold to `BalanceConfig`
+- `src/core/goldfish_ctx.h` — transient carried stack
+- `src/core/wood_gathering.h/.c` — NEW US2 transitions
+- `src/core/spark.h/.c` — NEW US3 burst/update
+- `src/core/sim.h/.c` — tick wiring + `SIM_BUTTON_INTERACT`
+- `src/core/hud_format.h/.c` — carried formatting/snapshot
+- `src/platform/platform_render.h/.c` — props/sparks/carried HUD
+- `tests/test_wood_gathering.c` — NEW suite (19 tests)
+- `tests/test_egm_state.c`, `test_determinism.c`, `test_main.c` — pins/suite registration
+- `specs/003-wood-gathering/*` — post-merge completion notes
 
 ## Verification & Errors
-- **Last command:** `env -u DEVKITPPC -u DEVKITPRO make test` -> PASS (45 test(s) run, 0 failed, 0 assertion failure(s))
-- **Also:** `make check-boundary` -> PASS (3/3 guards); `make all` -> PASS (nightfire_wii.dol)
+- **Last command:** `env -u DEVKITPPC -u DEVKITPRO make test` -> PASS (102 test(s) run, 0 failed, 0 assertion failure(s))
+- **Also:** `make check-boundary` -> PASS (3/3); `make clean && make all` -> 0 warnings, `.dol` 1,525,696 bytes sha256 `0e4cced12be448ad7fc49e34dbdfb704c1cbc4227b392a54a860b654c29fcb61`
+- **Dolphin:** props rendered; carried HUD `0/3` → `1/3` → `0/3`; spark burst visible on stoke; no crash
 - **Active blocker:** none
-- **Do not retry:** editing tests/test_main.c / Makefile / read-only headers (lane hard rules)
 
 ## Decisions & Constraints
-- Read-only lane files untouched: src/core/balance_config.h, src/core/elephant_state.h, src/core/goldfish_ctx.h, src/core/sim.c, src/platform/main.c, tests/test_main.c, Makefile
-- Deviations reported: (1) FR-016 tunables live in frozen ScatterConfig table (32/2.0/4.0/0.25/32) because balance_config.h is read-only and lacks scatter fields; (2) US2 carry/stoke and US3 sparks deferred (need sim.c/goldfish_ctx.h/main.c edits, read-only here); (3) scatter tests appended to existing suites because test_main.c suite registration is read-only
-- Algorithm: CoreRng seeded from world_seed; x,z=(u*2-1)*half; reject iff x²+z²<excl² or pair dist²<spacing²; kind draw after accept (< log_fraction → 1); stop on attempt budget exhaustion; zero-fill incl. padding for memcmp safety
-- No new test files; all 13 scatter tests registered in existing nf_suite_egm_state_run / nf_suite_determinism_run
+- Pickup/stoke range boundaries inclusive (`dist² <= range²`); pickup nearest active prop, lowest index wins ties
+- Stoke fuel rule: branch (kind 0) → `stoke_min` (+15), log (kind 1) → `stoke_max` (+30); clamp at `fuel_max`, excess discarded
+- Carry stack LIFO in `GoldfishContext`; cap `min(carry_limit, MAX_CARRIED)` enforced in transitions
+- A button context-sensitive: stoke near fire with carried wood, else pickup
+- Spark burst seed = f(tick_index, spark_head), local `CoreRng`; no RNG state stored in Goldfish
+- `carried_kinds`/`carried_count` are Goldfish (transient); never serialized
 
 ## Resume Pointer
 1. Read this file and `git status -s`.
-2. Lane complete — next lanes: wire prop_scatter_apply into src/platform/main.c (contracts/platform-interface.md) and implement US2/US3.
-
-After compaction or context reset, resume strictly from PROGRESS.md and git status -s; do not re-read files marked complete unless a test fails.
+2. Commit M3 completion changes; next milestone is M4 (`specs/004-shadows-audio`).

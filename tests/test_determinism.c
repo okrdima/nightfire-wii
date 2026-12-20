@@ -180,7 +180,7 @@ TEST(test_scatter_same_seed_bit_identical) {
 TEST(test_scatter_100_runs_bit_identical) {
     StaticProp first[MAX_PROPS];
     StaticProp cur[MAX_PROPS];
-    const ScatterConfig cfg = scatter_config_default();
+    const BalanceConfig cfg = balance_config_default();
     const u32 n0 = prop_scatter_generate(first, 0xC0FFEEu, &cfg, 30.0f);
     ASSERT_EQ_U32(32u, n0);
     for (int run = 0; run < 100; run++) {
@@ -208,7 +208,7 @@ TEST(test_scatter_distinct_seeds_differ) {
 
 TEST(test_scatter_seed_edge_cases_non_degenerate) {
     const u32 seeds[2] = {0u, UINT32_MAX};
-    const ScatterConfig cfg = scatter_config_default();
+    const BalanceConfig cfg = balance_config_default();
     for (int s = 0; s < 2; s++) {
         ElephantState es;
         elephant_state_init(&es, seeds[s]);

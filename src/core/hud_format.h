@@ -11,14 +11,18 @@
 #include "core_types.h"
 #include "elephant_state.h"
 
-#define HUD_TEXT_FUEL 12 /* "100 / 100" + NUL   */
-#define HUD_TEXT_TIME 6  /* "99:59" + NUL       */
-#define HUD_TEXT_BEST 12 /* "Best: 99:59" + NUL */
+typedef struct GoldfishContext GoldfishContext; /* M3 carried count (read-only) */
+
+#define HUD_TEXT_FUEL 12    /* "100 / 100" + NUL   */
+#define HUD_TEXT_TIME 6     /* "99:59" + NUL       */
+#define HUD_TEXT_BEST 12    /* "Best: 99:59" + NUL */
+#define HUD_TEXT_CARRIED 12 /* "3/3" + NUL         */
 
 typedef struct HudSnapshot {
     char fuel_text[HUD_TEXT_FUEL];
     char timer_text[HUD_TEXT_TIME];
     char best_text[HUD_TEXT_BEST];
+    char carried_text[HUD_TEXT_CARRIED]; /* M3: "carried/limit" */
 } HudSnapshot;
 
 /* "MM:SS" for a non-negative seconds value; floors to whole seconds and
@@ -29,7 +33,17 @@ void hud_format_time(f32 seconds, char *out, u32 cap);
  * Writes at most `cap` bytes including the NUL. */
 void hud_format_fuel(f32 fuel, char *out, u32 cap);
 
-/* Fills all three fields from ElephantState; never writes outside `out`. */
+/* "C/L" carried/limit (PRD §5 bottom-left carried logs). Writes at most
+ * `cap` bytes including the NUL. */
+void hud_format_carried(u32 carried, u32 limit, char *out, u32 cap);
+
+/* Fills fuel/timer/best from ElephantState (carried_text = "0/<limit>").
+ * Never writes outside `out`. */
 void hud_snapshot_build(const ElephantState *es, HudSnapshot *out);
+
+/* M3 full snapshot: fuel/timer/best from ElephantState plus carried_text
+ * from GoldfishContext (read-only). Never writes outside `out`. */
+void hud_snapshot_build_gc(const ElephantState *es, const GoldfishContext *gc,
+                           HudSnapshot *out);
 
 #endif /* NF_CORE_HUD_FORMAT_H */

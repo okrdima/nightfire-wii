@@ -2,6 +2,11 @@
 
 **Branch**: `003-wood-gathering` (lane branch `feat/m3-scatter`) | **Date**: 2026-12-19 | **Spec**: [spec.md](./spec.md)
 
+> **Post-merge status (master, 2026-12-20):** US1 was merged from the lane and
+> then completed on `master` with US2 (pickup/carry/stoke), US3 (sparks), and
+> the FR-016 fold into `BalanceConfig`. The lane-constraint deviations below
+> are historical; see the "Post-merge completion" section at the end.
+
 **Input**: Feature specification from `specs/003-wood-gathering/spec.md`
 
 ## Summary
@@ -162,3 +167,16 @@ registration in `test_main.c` is forbidden in this lane.
 No violations — section intentionally empty. The FR-016 tunables-source
 deviation is a spec-constraint conflict (not a constitution violation) and is
 tracked in the table above.
+
+
+---
+
+## Post-merge completion (master, 2026-12-20)
+
+| Deferred item | Resolution on `master` |
+|---|---|
+| FR-016 tunables source | Folded into `BalanceConfig`; `ScatterConfig` removed. `prop_scatter_generate()` takes `const BalanceConfig *`; `prop_scatter_apply()` reads `es->balance`. |
+| US2 pickup/carry/stoke (FR-017/018) | `src/core/wood_gathering.h/.c`: nearest-prop pickup with inclusive range, carry cap `min(carry_limit, MAX_CARRIED)` enforced in transitions, branch +15 / log +30 stoke clamped at 100, A-button context action wired in `sim_tick`, carry movement penalty. Carry stack lives in `GoldfishContext` (`carried_kinds[MAX_CARRIED]`, `carried_count`). |
+| US3 sparks (FR-019) | `src/core/spark.h/.c`: deterministic burst + update into `sparks` ring pool; count/lifetimes/speed/gravity from `BalanceConfig`; emission writes Goldfish only. |
+| FR-021 non-scatter tests | `tests/test_wood_gathering.c` (19 tests) registered in `tests/test_main.c`, including SC-010 scripted survival and SC-011 10,000-action carry-cap fuzz. |
+| Platform rendering | Props and sparks drawn as low-poly cubes in 3D; carried `C/L` HUD line bottom-left. |

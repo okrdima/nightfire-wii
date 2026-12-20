@@ -35,10 +35,16 @@ typedef struct SimInput {
 #define AIM_SCREEN_HALF_H   384.0f
 #define AIM_REACH_FRACTION  0.5f
 
+/* SimInput button bit for the context-sensitive gather/stoke action
+ * (PRD §3: A button). Mirrors WPAD_BUTTON_A = 0x0008 without pulling
+ * wiiuse into core; platform copies the raw WPAD mask verbatim. */
+#define SIM_BUTTON_INTERACT 0x0008u
+
 /* Advance the simulation by exactly one 1/60 s tick. Fixed internal order
- * (data-model §7): elephant tick → derived campfire light → input ring push
- * → player movement/aim → visible set → telemetry. Pure: depends only on
- * the two states + input. */
+ * (data-model §9): elephant tick → derived campfire light → input ring push
+ * → player movement/aim → spark update → gather/stoke action → derived light
+ * refresh → visible set → telemetry. Pure: depends only on the two states +
+ * input. */
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input);
 

@@ -166,3 +166,22 @@ Task: "T004 Append 4 scatter determinism tests to tests/test_determinism.c"
 - Determinism: `CoreRng` only; squared-distance compares; zero-fill before
   placement; `memcmp` assertions
 - Commit after T009 as one logical lane commit on `feat/m3-scatter`
+
+
+---
+
+## Phase 5: Post-merge completion on `master` (2026-12-20)
+
+> Completed after the `feat/m3-scatter` US1 merge, when the lane's read-only
+> files became editable on `master`. These tasks close US2, US3, and FR-016.
+
+- [x] T010 Fold scatter tunables (`prop_count`, `prop_min_spacing`, `prop_exclusion_radius`, `prop_log_fraction`, `prop_max_attempts`) into `BalanceConfig`; change `prop_scatter_generate()` to take `const BalanceConfig *`; remove `ScatterConfig`/`scatter_config_default()`; keep US1 layout bit-identical (FR-016)
+- [x] T011 Add M3 tunables to `BalanceConfig` defaults: `pickup_range=2.5`, `stoke_range=3.0`, `carry_slow_per_prop=0.10`, spark burst block (`spark_burst_count=16`, lifetimes 0.25/0.60, speed 1.5/4.0, gravity 9.0, spawn radius 0.35, spawn y 0.30)
+- [x] T012 Extend `GoldfishContext` with transient carry stack (`MAX_CARRIED=8`, `carried_kinds[]`, `carried_count`), zeroed by `goldfish_ctx_init`; update layout pin to 5152
+- [x] T013 Implement `src/core/wood_gathering.h/.c`: nearest-prop pickup (inclusive range), carry-cap rejection, kind-based stoke (+15 branch / +30 log, clamp 100), context-sensitive `wood_handle_interact`
+- [x] T014 Implement `src/core/spark.h/.c`: deterministic burst (count/lifetimes from `BalanceConfig`), ring-pool wrap, gravity/lifetime update, Goldfish-only writes
+- [x] T015 Wire M3 into `sim_tick`: carry speed penalty, spark update, A-button interact (`SIM_BUTTON_INTERACT = 0x0008` mirrors `WPAD_BUTTON_A`), same-tick light refresh after stoke
+- [x] T016 Add HUD carried text (`hud_format_carried`, `hud_snapshot_build_gc`, `HUD_TEXT_CARRIED`) keeping M2 `hud_snapshot_build` signature
+- [x] T017 Render active props (branch/log cubes), active sparks (warm cubes), and bottom-left `C/L` carried text in `platform_render.c`
+- [x] T018 Add `tests/test_wood_gathering.c` (19 tests: US2/US3/FR-016/SC-010/SC-011/HUD) and register `nf_suite_wood_gathering_run` in `tests/test_main.c`; update M3 layout/config pins in `test_egm_state.c` and scatter tests to `BalanceConfig`
+- [x] T019 Full gate: `env -u DEVKITPPC -u DEVKITPRO make test` (102 pass), `make check-boundary` (3/3), `make clean && make all` (0 warnings), Dolphin verification of props, carried HUD (`0/3` → `1/3` → `0/3`), and stoke spark burst
