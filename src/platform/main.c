@@ -3,9 +3,9 @@
  *
  * All hardware I/O lives under src/platform/; simulation math and state live
  * in src/core/. This file never assigns ElephantState fields directly — it
- * only calls elephant_state_init / sim_tick / platform_save_load /
- * platform_save_save_if_best and reads GoldfishContext through
- * platform_render_frame().
+ * only calls elephant_state_init / prop_scatter_apply / sim_tick /
+ * platform_save_load / platform_save_save_if_best and reads GoldfishContext
+ * through platform_render_frame().
  */
 #include <gccore.h>
 #include <grrlib.h>
@@ -18,6 +18,7 @@
 #include "platform_input.h"
 #include "platform_render.h"
 #include "platform_save.h"
+#include "prop_scatter.h"
 #include "sim.h"
 
 /* Fixed M1 world seed (deterministic session; SC-003). */
@@ -53,6 +54,11 @@ int main(void) {
     GRRLIB_3dMode(0.5f, 60.0f, 62.0f, false, true);
 
     elephant_state_init(&g_elephant, M1_WORLD_SEED);
+
+    /* M3 session-start scatter (FR-015, contracts/platform-interface.md):
+     * one-shot deterministic layout from world_seed; never per tick. */
+    prop_scatter_apply(&g_elephant);
+
     goldfish_ctx_init(&g_goldfish);
 
     /* M5 persistence (FR-030/031): mount SD once and restore the best time.

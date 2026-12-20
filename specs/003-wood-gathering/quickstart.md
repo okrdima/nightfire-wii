@@ -90,9 +90,11 @@ make all && ls -la build/nightfire_wii.dol
 ```
 
 **Expected**: exit 0; the new `src/core/prop_scatter.c` is picked up by the
-Makefile wildcard and cross-compiles cleanly. (No behavioral change on Wii
-yet — the session-start wiring is deliberately deferred, see
-`contracts/platform-interface.md`.)
+Makefile wildcard and cross-compiles cleanly. On `master` the session-start
+wiring is integrated (`prop_scatter_apply(&g_elephant)` right after
+`elephant_state_init`), so the layout is live on Wii/Dolphin. Props are not
+rendered yet (platform rendering is a follow-up); SC-009 determinism is proven
+by the host suite.
 
 ## V6. EGM review (Constitution I — inspection)
 
@@ -116,3 +118,27 @@ or platform file writes `static_props`; no Goldfish field is touched.
 - [ ] V6: writer-map inspection confirms Constitution I
 - [ ] Deviations (FR-016 tunables source, US2/US3 deferral) recorded in
       [plan.md](./plan.md) and reported at lane hand-off
+
+---
+
+## Post-Merge Verification Evidence (2026-12-20, master)
+
+- **Merged:** `feat/m3-scatter` @ `c27fb14` (clean auto-merge; M2 edits to the
+  same two test files were preserved). No frozen/shared file was touched by
+  the lane.
+- **Post-merge wiring:** `src/platform/main.c` calls `prop_scatter_apply(&g_elephant)`
+  once after `elephant_state_init()` (per `contracts/platform-interface.md`).
+- **Host suite:** `env -u DEVKITPPC -u DEVKITPRO make test` → **83 test(s) run,
+  0 failed, 0 assertion failure(s)** (70 pre-M3 + 13 scatter tests).
+  `make check-boundary` → `PASS (3/3 guards)`.
+- **Wii build:** `make clean && make all` → 0 warnings; `.dol` builds with
+  `prop_scatter.c` linked in.
+- **Dolphin:** build boots and runs normally with the scatter applied at
+  session start; props are not yet rendered (platform follow-up), so the
+  layout itself is verified by the host determinism suite (SC-009) rather
+  than visually.
+- **Spec coverage note:** this merge delivers **US1 only** (FR-015, FR-016
+  intent via `ScatterConfig`, FR-020/FR-021 scatter slice). US2 (FR-017/018,
+  SC-010/011) and US3 (FR-019, SC-012) remain **unimplemented**; the lane
+  deferred them because the wiring files were read-only. They now need a
+  follow-up lane on `master` (shared files are editable there).

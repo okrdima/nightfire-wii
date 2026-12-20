@@ -1,10 +1,10 @@
 # Contract: Platform Interface — session-start scatter wiring (deferred)
 
 **Feature**: `003-wood-gathering` (lane: `feat/m3-scatter`) | **Date**: 2026-12-19
-**Status**: **Documentation-only in this lane.** No `src/platform/` file is
-modified here (`src/platform/main.c` is read-only per lane rules). This
-contract pins the exact wiring a follow-up lane must apply so the scatter
-module is not dead code on the console build.
+**Status**: **Wired on `master` post-merge (2026-12-20).** `src/platform/main.c`
+now calls `prop_scatter_apply(&g_elephant)` after `elephant_state_init()` and
+before the frame loop, exactly as specified below. The call is one-shot and
+never inside the loop; the platform never writes `static_props` directly.
 
 ## Current session start (`src/platform/main.c`, M1, unchanged)
 
