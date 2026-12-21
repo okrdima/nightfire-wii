@@ -2,6 +2,7 @@
 #
 #   make all             cross-compile build/nightfire_wii.dol  (requires devkitPro)
 #   make test            build + run host unit tests with native clang (no devkitPro)
+#   make pcm             regenerate src/platform/platform_audio_pcm.h (host tool)
 #   make check-boundary  static grep guards enforcing the core/platform boundary
 #   make clean           remove build/ entirely
 #   make help            print the target table
@@ -114,6 +115,24 @@ test:
 	$(CC_HOST) $(HOST_CFLAGS) $(wildcard src/core/*.c) $(wildcard tests/*.c) -o $(HOST_BIN)
 	./$(HOST_BIN)
 
+# --- Offline PCM waveform generator (M4 workaround) ----------------------------
+# Bakes the deterministic cue waveforms into src/platform/platform_audio_pcm.h
+# as const read-only arrays. Host-only (clang, no devkitPro); the generated
+# header is checked in, so `make all` never needs this tool. Determinism comes
+# from the fixed LCG seeds, the scalar sine, and -ffp-contract=off.
+
+PCM_GEN     := build/gen_pcm
+PCM_HEADER  := src/platform/platform_audio_pcm.h
+
+.PHONY: pcm
+pcm:
+	@mkdir -p build
+	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off \
+		-o $(PCM_GEN) tools/gen_pcm.c
+	./$(PCM_GEN) > $(PCM_HEADER).tmp
+	@mv $(PCM_HEADER).tmp $(PCM_HEADER)
+	@echo "regenerated $(PCM_HEADER)"
+
 # --- Static boundary guards (research D2) -------------------------------------
 # Each guard prints its rule name; a violation lists file:line and fails.
 
@@ -142,6 +161,7 @@ help:
 	@echo ""
 	@echo "  all              cross-compile build/nightfire_wii.dol (requires DEVKITPPC)"
 	@echo "  test             build + run host unit tests with clang (no devkitPro needed)"
+	@echo "  pcm              regenerate src/platform/platform_audio_pcm.h (host tool)"
 	@echo "  check-boundary   grep guards: core purity, no heap, no nondeterminism"
 	@echo "  clean            remove build/ entirely"
 	@echo "  help             print this table"

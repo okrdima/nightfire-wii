@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 
+#include "audio_events.h"
 #include "campfire_light.h"
 #include "core_types.h"
 #include "sim.h" /* SimInput boundary type */
@@ -51,6 +52,13 @@ typedef struct GoldfishContext {
     CampfireLight   campfire_light; /* M2: derived each tick, never persisted */
     u16             carried_kinds[MAX_CARRIED]; /* M3: transient held wood kinds (LIFO) */
     u32             carried_count;              /* M3: 0..min(carry_limit, MAX_CARRIED) */
+    /* M4: session-end latch, derived audio bed and core→platform event ring. */
+    u8              session_over;               /* 1 once contact at fuel <= fuel_min */
+    u8              session_over_pad[3];        /* explicit padding; zero from init  */
+    AudioState      audio;                      /* derived each tick, never persisted */
+    AudioEvent      audio_events[MAX_AUDIO_EVENTS]; /* core-emitted ring (FR-025)     */
+    u32             audio_event_head;           /* ring write index                  */
+    u32             audio_event_seq;            /* last assigned sequence (0 none)   */
 } GoldfishContext;
 
 /* Zero/initialize the whole context for a new session. After this call no

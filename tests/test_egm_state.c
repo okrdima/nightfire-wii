@@ -67,6 +67,26 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_F(9.0f, cfg.spark_gravity);
     ASSERT_EQ_F(0.35f, cfg.spark_spawn_radius);
     ASSERT_EQ_F(0.30f, cfg.spark_spawn_y);
+    /* M4 enemy threat tunables. */
+    ASSERT_EQ_U32(5u, cfg.enemy_count);
+    ASSERT_EQ_F(20.0f, cfg.enemy_spawn_min_radius);
+    ASSERT_EQ_F(28.0f, cfg.enemy_spawn_max_radius);
+    ASSERT_EQ_F(0.15f, cfg.enemy_approach_rate_min);
+    ASSERT_EQ_F(2.0f, cfg.enemy_approach_rate_max);
+    ASSERT_EQ_F(1.5f, cfg.enemy_reach_radius);
+    ASSERT_EQ_U32(0u, cfg.enemy_light_mode);
+    ASSERT_EQ_F(60.0f, cfg.enemy_worst_case_sec);
+    /* M4 flashlight tunables. */
+    ASSERT_EQ_F(14.0f, cfg.flashlight_range);
+    ASSERT_EQ_F(0.9063078f, cfg.flashlight_cos_half_angle);
+    ASSERT_EQ_F(4.0f, cfg.flashlight_repel_speed);
+    /* M4 audio tunables. */
+    ASSERT_EQ_F(70.0f, cfg.audio_threshold_high);
+    ASSERT_EQ_F(40.0f, cfg.audio_threshold_mid);
+    ASSERT_EQ_F(15.0f, cfg.audio_threshold_low);
+    ASSERT_EQ_U32(180u, cfg.audio_cue_interval_ticks);
+    ASSERT_EQ_U32(60u, cfg.audio_cue_min_interval_ticks);
+    ASSERT_EQ_F(0.35f, cfg.audio_ambience_intensity);
 }
 
 TEST(test_balance_config_validation_invariants) {
@@ -94,6 +114,30 @@ TEST(test_balance_config_validation_invariants) {
     ASSERT_TRUE(cfg.spark_speed_min <= cfg.spark_speed_max);
     ASSERT_TRUE(cfg.spark_gravity >= 0.0f);
     ASSERT_TRUE(cfg.spark_spawn_radius >= 0.0f);
+    /* M4 validation invariants (research D10). */
+    ASSERT_TRUE(cfg.enemy_count > 0u &&
+                cfg.enemy_count <= (u32)MAX_ENEMIES);
+    ASSERT_TRUE(cfg.enemy_spawn_min_radius <= cfg.enemy_spawn_max_radius);
+    ASSERT_TRUE(cfg.enemy_spawn_min_radius >= cfg.campfire_light_radius_max);
+    ASSERT_TRUE(cfg.enemy_spawn_max_radius <= cfg.world_half_size);
+    ASSERT_TRUE(cfg.enemy_approach_rate_min > 0.0f &&
+                cfg.enemy_approach_rate_min <= cfg.enemy_approach_rate_max);
+    ASSERT_TRUE(cfg.enemy_reach_radius > 0.0f);
+    ASSERT_TRUE(cfg.enemy_light_mode == 0u || cfg.enemy_light_mode == 1u);
+    ASSERT_TRUE(cfg.enemy_worst_case_sec > 0.0f);
+    ASSERT_TRUE(cfg.flashlight_range > 0.0f);
+    ASSERT_TRUE(cfg.flashlight_cos_half_angle > 0.0f &&
+                cfg.flashlight_cos_half_angle < 1.0f);
+    ASSERT_TRUE(cfg.flashlight_repel_speed > 0.0f);
+    ASSERT_TRUE(cfg.audio_threshold_low < cfg.audio_threshold_mid);
+    ASSERT_TRUE(cfg.audio_threshold_mid < cfg.audio_threshold_high);
+    ASSERT_TRUE(cfg.audio_threshold_high <= cfg.fuel_max);
+    ASSERT_TRUE(cfg.audio_threshold_low >= cfg.fuel_min);
+    ASSERT_TRUE(cfg.audio_cue_min_interval_ticks > 0u);
+    ASSERT_TRUE(cfg.audio_cue_min_interval_ticks <=
+                cfg.audio_cue_interval_ticks);
+    ASSERT_TRUE(cfg.audio_ambience_intensity >= 0.0f &&
+                cfg.audio_ambience_intensity <= 1.0f);
 }
 
 /* ---- ElephantState (data-model §3/§4) ------------------------------------ */
@@ -136,11 +180,14 @@ TEST(test_elephant_state_seeds_valid_distinct_stable) {
 
 TEST(test_elephant_state_size_layout) {
     /* Exact layout pin: no padding surprises and no room for extra fields.
-     * M3: u32 + 3×f32 + 64×12-byte StaticProp + 120-byte BalanceConfig
-     * (M2's 56 + M3 pickup/stoke/carry, scatter, and spark tunables) = 904. */
-    ASSERT_EQ_INT(904, (int)sizeof(ElephantState));
-    ASSERT_EQ_INT(120, (int)sizeof(BalanceConfig));
+     * M4: M3's 904 + 68-byte M4 BalanceConfig tunables + 16×16-byte Enemy
+     * (MAX_ENEMIES=16) + 4-byte enemy_count = 1232. */
+    ASSERT_EQ_INT(1232, (int)sizeof(ElephantState));
+    ASSERT_EQ_INT(188, (int)sizeof(BalanceConfig));
     ASSERT_EQ_INT(12, (int)sizeof(StaticProp));
+    ASSERT_EQ_INT(16, (int)sizeof(Enemy));
+    ASSERT_EQ_INT(16, (int)(sizeof(((ElephantState *)0)->enemies) /
+                            sizeof(Enemy)));
 }
 
 TEST(test_elephant_state_tick_time_and_fuel_clamp) {
@@ -179,14 +226,18 @@ TEST(test_goldfish_ctx_init_erases_prior_session) {
 
 TEST(test_goldfish_ctx_layout) {
     /* Exact layout pin — no seed/record/fuel field can fit in the bucket.
-     * M2 appended CampfireLight (8 bytes); M3 appends the transient carried
-     * stack: MAX_CARRIED(8) × u16 = 16 bytes + u32 carried_count = 20 bytes. */
+     * M2 appended CampfireLight (8 bytes); M3 appended the transient carried
+     * stack (20 bytes); M4 appends session_over (4 bytes) + AudioState
+     * (32 bytes) + 16×AudioEvent (384 bytes) + head/seq (8 bytes) = 428. */
     ASSERT_EQ_INT(28, (int)sizeof(SimInput));
     ASSERT_EQ_INT(32, (int)sizeof(Spark));
     ASSERT_EQ_INT(24, (int)sizeof(FrameTelemetry));
     ASSERT_EQ_INT(24, (int)sizeof(PlayerTransform));
     ASSERT_EQ_INT(8, (int)sizeof(CampfireLight));
-    ASSERT_EQ_INT(5152, (int)sizeof(GoldfishContext));
+    ASSERT_EQ_INT(32, (int)sizeof(AudioState));
+    ASSERT_EQ_INT(24, (int)sizeof(AudioEvent));
+    ASSERT_EQ_INT(28, (int)sizeof(FlashlightCone));
+    ASSERT_EQ_INT(5576, (int)sizeof(GoldfishContext));
 }
 
 TEST(test_input_history_ring_wraps_at_32) {
@@ -220,7 +271,9 @@ TEST(test_spark_pool_capacity_and_init) {
     }
 }
 
-TEST(test_visible_set_is_player_only_in_m1) {
+TEST(test_visible_set_includes_player_and_alive_enemies) {
+    /* M4: visible_entity_ids carries id 0 (player) + alive enemy ids
+     * 1..enemy_count, capped at MAX_VISIBLE. */
     ElephantState es;
     GoldfishContext gc;
     elephant_state_init(&es, 1u);
@@ -228,8 +281,12 @@ TEST(test_visible_set_is_player_only_in_m1) {
     SimInput in;
     memset(&in, 0, sizeof in);
     sim_tick(&es, &gc, &in);
-    ASSERT_EQ_INT(1, (int)gc.visible_count);
+    ASSERT_EQ_INT(1 + (int)es.enemy_count, (int)gc.visible_count);
     ASSERT_EQ_INT(0, (int)gc.visible_entity_ids[0]); /* player entity id */
+    for (u32 i = 0u; i < es.enemy_count; i++) {
+        ASSERT_EQ_INT(1, (int)es.enemies[i].alive);
+        ASSERT_EQ_INT((int)(i + 1u), (int)gc.visible_entity_ids[i + 1u]);
+    }
     ASSERT_TRUE(gc.visible_count <= MAX_VISIBLE);
 }
 
@@ -532,7 +589,7 @@ void nf_suite_egm_state_run(void) {
     RUN_TEST(test_goldfish_ctx_layout);
     RUN_TEST(test_input_history_ring_wraps_at_32);
     RUN_TEST(test_spark_pool_capacity_and_init);
-    RUN_TEST(test_visible_set_is_player_only_in_m1);
+    RUN_TEST(test_visible_set_includes_player_and_alive_enemies);
     RUN_TEST(test_goldfish_record_frame_updates_telemetry);
     RUN_TEST(test_player_aim_valid_mirrors_input);
     RUN_TEST(test_player_yaw_follows_aim_vector);

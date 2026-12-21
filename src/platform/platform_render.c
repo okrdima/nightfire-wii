@@ -116,6 +116,23 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
             GRRLIB_DrawCube(size, true, is_log ? LOG_COLOR : BRANCH_COLOR);
         }
 
+        /* M4 enemy shadow silhouettes (FR-026): read-only core state, every
+         * alive enemy is drawn regardless of light radius (never culled).
+         * No gameplay math or state writes in the renderer. */
+        for (u32 i = 0u; i < (u32)MAX_ENEMIES && i < es->enemy_count; i++) {
+            const Enemy *e = &es->enemies[i];
+            if (!e->alive)
+                continue;
+            GRRLIB_ObjectView(e->x, PLATFORM_ENEMY_BODY_Y, e->z, 0.0f, 0.0f,
+                              0.0f, 1.0f, 1.0f, 1.0f);
+            GRRLIB_DrawCube(PLATFORM_ENEMY_BODY_SIZE, true,
+                            PLATFORM_ENEMY_COLOR);
+            GRRLIB_ObjectView(e->x, PLATFORM_ENEMY_HEAD_Y, e->z, 0.0f, 0.0f,
+                              0.0f, 1.0f, 1.0f, 1.0f);
+            GRRLIB_DrawCube(PLATFORM_ENEMY_HEAD_SIZE, true,
+                            PLATFORM_ENEMY_COLOR);
+        }
+
         /* Player cube: M1 visible set is the player (entity id 0) only. */
         GRRLIB_ObjectView(px, PLATFORM_PLAYER_Y, pz, 0.0f, yaw, 0.0f, 1.0f, 1.0f, 1.0f);
         GRRLIB_DrawCube(PLATFORM_PLAYER_CUBE_SIZE, true, PLAYER_COLOR);

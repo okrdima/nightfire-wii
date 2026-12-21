@@ -15,6 +15,7 @@
 
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
+#include "platform_audio.h"
 #include "platform_input.h"
 #include "platform_render.h"
 #include "platform_save.h"
@@ -66,6 +67,10 @@ int main(void) {
     (void)platform_save_init();
     (void)platform_save_load(&g_elephant);
 
+    /* M4 audio (FR-025): init once before the frame loop. Failure is ignored;
+     * every audio call degrades to a silent no-op (graceful degradation). */
+    (void)platform_audio_init();
+
     bool over_committed = false;
     last_time = gettime();
 
@@ -109,6 +114,9 @@ int main(void) {
                                              g_elephant.session_time_sec);
         }
 
+        /* M4 audio: read-only consume of core bed intensities + event ring. */
+        platform_audio_update(&g_goldfish);
+
         platform_render_frame(&g_elephant, &g_goldfish);
         GRRLIB_Render(); /* single present point per frame */
 
@@ -116,6 +124,7 @@ int main(void) {
             break;
     }
 
+    platform_audio_shutdown();
     GRRLIB_ExitSystemFont(); /* before GRRLIB_Exit() (contract boot order) */
     GRRLIB_Exit();
     return 0;

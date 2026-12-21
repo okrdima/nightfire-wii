@@ -7,6 +7,7 @@
 #define NF_CORE_ELEPHANT_STATE_H
 
 #include "balance_config.h"
+#include "enemy.h"
 
 #define MAX_PROPS 64
 
@@ -23,6 +24,8 @@ typedef struct ElephantState {
     f32 campfire_fuel;                     /* clamped [fuel_min,fuel_max]*/
     StaticProp static_props[MAX_PROPS];    /* zeroed in M1               */
     BalanceConfig balance;                 /* copy of the frozen table   */
+    Enemy enemies[MAX_ENEMIES];            /* M4 session-scoped threat   */
+    u32 enemy_count;                       /* 0..MAX_ENEMIES (M4)        */
 } ElephantState;
 
 /* Initialize for a new session: fuel = fuel_start, session_time = 0, zeroes

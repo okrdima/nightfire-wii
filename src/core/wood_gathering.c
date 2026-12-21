@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "audio.h"
 #include "spark.h"
 
 static u32 effective_carry_limit(const ElephantState *es) {
@@ -57,6 +58,8 @@ u32 wood_pickup(ElephantState *es, GoldfishContext *gc, f32 player_x,
     gc->carried_kinds[gc->carried_count] =
         (kind == WOOD_KIND_LOG) ? (u16)WOOD_KIND_LOG : (u16)WOOD_KIND_BRANCH;
     gc->carried_count++;
+    /* FR-025: pickup feedback is a core-emitted audio event. */
+    (void)audio_emit_event(gc, (u32)AUDIO_CUE_PICKUP, 1.0f);
     return 1u;
 }
 
@@ -85,6 +88,10 @@ f32 wood_stoke(ElephantState *es, GoldfishContext *gc, f32 player_x,
 
     /* FR-019: spark emission writes GoldfishContext only, never ElephantState. */
     spark_emit_burst(gc, cfg);
+
+    /* FR-025: stoke feedback is a core-emitted audio event (ordering pinned:
+     * STOKE precedes any audio_update cues emitted later in the same tick). */
+    (void)audio_emit_event(gc, (u32)AUDIO_CUE_STOKE, 1.0f);
 
     return fuel - before;
 }

@@ -3,7 +3,8 @@
  * analog_deadzone, player_speed_units_per_sec, world_half_size, the fuel
  * block, and the campfire light endpoints (research D3). M3 reads the prop
  * scatter block (FR-016), the pickup/stoke/carry block (FR-017/FR-018), and
- * the spark burst block (FR-019).
+ * the spark burst block (FR-019). M4 reads the enemy/flashlight/audio blocks
+ * (FR-022..FR-025, research D10).
  */
 #ifndef NF_CORE_BALANCE_CONFIG_H
 #define NF_CORE_BALANCE_CONFIG_H
@@ -44,6 +45,26 @@ typedef struct BalanceConfig {
     f32 spark_gravity;              /* 9.0f   units/sec^2         */
     f32 spark_spawn_radius;         /* 0.35f  horizontal jitter   */
     f32 spark_spawn_y;              /* 0.30f  spawn height        */
+    /* M4 enemy threat tunables (FR-022/FR-023, research D10). */
+    u32 enemy_count;                /* 5      desired enemies     */
+    f32 enemy_spawn_min_radius;     /* 20.0f  inner annulus       */
+    f32 enemy_spawn_max_radius;     /* 28.0f  outer annulus       */
+    f32 enemy_approach_rate_min;    /* 0.15f  units/sec at fuel_max */
+    f32 enemy_approach_rate_max;    /* 2.0f   units/sec at fuel_min */
+    f32 enemy_reach_radius;         /* 1.5f   campfire contact     */
+    u32 enemy_light_mode;           /* 0      repel, 1 = destroy   */
+    f32 enemy_worst_case_sec;       /* 60.0f  SC-013 bound         */
+    /* M4 flashlight tunables (FR-024). */
+    f32 flashlight_range;           /* 14.0f  cone length          */
+    f32 flashlight_cos_half_angle;  /* 0.9063078f cos(25 deg)      */
+    f32 flashlight_repel_speed;     /* 4.0f   units/sec            */
+    /* M4 audio cue/event tunables (FR-025). */
+    f32 audio_threshold_high;       /* 70.0f  fuel tier 1 boundary */
+    f32 audio_threshold_mid;        /* 40.0f  fuel tier 2 boundary */
+    f32 audio_threshold_low;        /* 15.0f  fuel tier 3 boundary */
+    u32 audio_cue_interval_ticks;   /* 180u   tier-1 hiss interval */
+    u32 audio_cue_min_interval_ticks; /* 60u  tier-3 hiss interval */
+    f32 audio_ambience_intensity;   /* 0.35f  night ambience bed   */
 } BalanceConfig;
 
 /* Returns the frozen default table (research D4). Pure, returns by value. */

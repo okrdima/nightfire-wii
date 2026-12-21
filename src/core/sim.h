@@ -41,10 +41,11 @@ typedef struct SimInput {
 #define SIM_BUTTON_INTERACT 0x0008u
 
 /* Advance the simulation by exactly one 1/60 s tick. Fixed internal order
- * (data-model §9): elephant tick → derived campfire light → input ring push
+ * (M4 research D11): elephant tick → derived campfire light → input ring push
  * → player movement/aim → spark update → gather/stoke action → derived light
- * refresh → visible set → telemetry. Pure: depends only on the two states +
- * input. */
+ * refresh → flashlight cone + enemy update → audio update → visible set
+ * (player id 0 + alive enemy ids) → telemetry. Pure: depends only on the two
+ * states + input. */
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input);
 

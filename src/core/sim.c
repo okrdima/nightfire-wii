@@ -9,8 +9,10 @@
 
 #include <math.h>
 
+#include "audio.h"
 #include "campfire_light.h"
 #include "elephant_state.h"
+#include "flashlight.h"
 #include "goldfish_ctx.h"
 #include "spark.h"
 #include "wood_gathering.h"
@@ -110,9 +112,38 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
     goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel,
                                                         &elephant->balance);
 
-    /* 4. Visible set: M1 renders the player only (entity id 0). */
+    /* 3f. M4 enemy step (FR-022/023/024): derive the pure flashlight cone
+     *     from the IR-projected player aim; enemies update only until the
+     *     session-end contact latch fires (then they stay bit-frozen). */
+    const FlashlightCone cone =
+        flashlight_cone_from_player(&goldfish->player, cfg);
+    if (!goldfish->session_over) {
+        const EnemyTickResult er =
+            enemy_update(elephant->enemies, elephant->enemy_count,
+                         elephant->campfire_fuel, goldfish->campfire_light.radius,
+                         &cone, cfg);
+        if (er.contact != 0u)
+            goldfish->session_over = 1u;
+    }
+
+    /* 3g. M4 audio derived mix + core event emission (FR-025). */
+    audio_update(elephant, goldfish);
+
+    /* 4. Visible set: player entity id 0 + alive enemy ids 1..enemy_count,
+     *    capped at MAX_VISIBLE (seed-independent: ids only, no coordinates). */
     goldfish->visible_entity_ids[0] = 0u;
     goldfish->visible_count = 1u;
+    for (u32 i = 0u; i < elephant->enemy_count && i < (u32)MAX_ENEMIES; i++) {
+        if (!elephant->enemies[i].alive)
+            continue;
+        if (goldfish->visible_count >= (u16)MAX_VISIBLE)
+            break;
+        goldfish->visible_entity_ids[goldfish->visible_count] =
+            (u16)(i + 1u);
+        goldfish->visible_count++;
+    }
+    for (u32 i = (u32)goldfish->visible_count; i < (u32)MAX_VISIBLE; i++)
+        goldfish->visible_entity_ids[i] = 0u;
 
     /* 5. Telemetry. */
     goldfish->telemetry.tick_index++;

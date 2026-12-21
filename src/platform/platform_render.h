@@ -38,6 +38,14 @@
 #define PLATFORM_PROP_LOG_SIZE    0.70f
 #define PLATFORM_SPARK_SIZE       0.12f
 
+/* M4 enemy shadow silhouettes (FR-026): dark low-poly stacked cubes drawn for
+ * every alive enemy regardless of light radius (never culled). */
+#define PLATFORM_ENEMY_BODY_SIZE 0.80f
+#define PLATFORM_ENEMY_HEAD_SIZE 0.45f
+#define PLATFORM_ENEMY_BODY_Y    0.40f
+#define PLATFORM_ENEMY_HEAD_Y    1.02f
+#define PLATFORM_ENEMY_COLOR     0x0A0A12FFu
+
 /* Records whether GRRLIB_InitSystemFont() succeeded (0). When false the HUD
  * degrades to a primitive fuel bar instead of drawing garbage/crashing. */
 void platform_render_set_hud_text_ok(bool ok);

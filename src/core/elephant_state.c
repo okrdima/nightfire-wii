@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "enemy.h"
+
 BalanceConfig balance_config_default(void) {
     BalanceConfig cfg;
     cfg.tick_hz = TICK_HZ;
@@ -37,6 +39,24 @@ BalanceConfig balance_config_default(void) {
     cfg.spark_gravity = 9.0f;
     cfg.spark_spawn_radius = 0.35f;
     cfg.spark_spawn_y = 0.30f;
+    /* M4 enemy/flashlight/audio tunables (research D10). */
+    cfg.enemy_count = 5u;
+    cfg.enemy_spawn_min_radius = 20.0f;
+    cfg.enemy_spawn_max_radius = 28.0f;
+    cfg.enemy_approach_rate_min = 0.15f;
+    cfg.enemy_approach_rate_max = 2.0f;
+    cfg.enemy_reach_radius = 1.5f;
+    cfg.enemy_light_mode = 0u;
+    cfg.enemy_worst_case_sec = 60.0f;
+    cfg.flashlight_range = 14.0f;
+    cfg.flashlight_cos_half_angle = 0.9063078f;
+    cfg.flashlight_repel_speed = 4.0f;
+    cfg.audio_threshold_high = 70.0f;
+    cfg.audio_threshold_mid = 40.0f;
+    cfg.audio_threshold_low = 15.0f;
+    cfg.audio_cue_interval_ticks = 180u;
+    cfg.audio_cue_min_interval_ticks = 60u;
+    cfg.audio_ambience_intensity = 0.35f;
     return cfg;
 }
 
@@ -47,6 +67,9 @@ void elephant_state_init(ElephantState *es, u32 world_seed) {
     es->session_time_sec = 0.0f;
     es->balance = balance_config_default();
     es->campfire_fuel = es->balance.fuel_start;
+    /* M4 FR-022: deterministic seeded enemy spawn outside the init light
+     * radius. enemy_spawn_apply writes only enemies[] / enemy_count. */
+    enemy_spawn_apply(es);
 }
 
 void elephant_state_tick(ElephantState *es) {
