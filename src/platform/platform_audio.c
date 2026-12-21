@@ -2,10 +2,11 @@
  * research D8, contracts/platform-interface.md).
  *
  * Only this file includes aesndlib.h and calls AESND_*. The cue waveforms are
- * precomputed read-only constants (platform_audio_pcm.h, generated offline by
- * tools/gen_pcm.c via `make pcm`): mono 16-bit 32 kHz, no assets, no heap, no
- * runtime synthesis. Core state is read-only: loop volumes come from
- * gc->audio and events from audio_events_after().
+ * precomputed read-only constants (platform_audio_pcm.h, baked offline by
+ * tools/wav2c.c from the trimmed CC0 recordings in assets/audio/ via
+ * `make pcm`): mono 16-bit 32 kHz, no assets, no heap, no runtime synthesis.
+ * Core state is read-only: loop volumes come from gc->audio and events from
+ * audio_events_after().
  *
  * Why precomputed instead of synthesized at init: writing the ~50 KB of PCM
  * into .bss during audio init deterministically broke GX 3D rendering in

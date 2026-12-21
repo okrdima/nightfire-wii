@@ -86,10 +86,11 @@ make clean && make all
 
 Expected: 0 warnings; `build/nightfire_wii.dol` produced. The M4 cue
 waveforms are precomputed read-only constants in
-`src/platform/platform_audio_pcm.h` (generated offline by `tools/gen_pcm.c`);
-`make pcm` regenerates them byte-identically and is only needed when the
-generator or tunables change — `make all` never runs it. Record size and
-sha256:
+`src/platform/platform_audio_pcm.h` (baked offline by `tools/wav2c.c` from
+the trimmed CC0 recordings in `assets/audio/`, sources in
+`assets/audio/CREDITS.md`); `make pcm` regenerates them byte-identically and
+is only needed when the WAVs or the baker change — `make all` never runs it.
+Record size and sha256:
 
 ```sh
 ls -l build/nightfire_wii.dol
