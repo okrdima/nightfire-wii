@@ -11,6 +11,10 @@
 
 #include "hud_format.h"
 
+#ifdef NF_DEBUG_INPUT
+#include <wiiuse/wpad.h>
+#endif
+
 #define GROUND_COLOR  0x1D2A1EFFu /* low-poly night grass, RGBA */
 #define PLAYER_COLOR  0xFF8A3CFFu /* warm player cube, RGBA     */
 #define BRANCH_COLOR  0x8A5A32FFu /* wood prop kind 0, RGBA     */
@@ -70,6 +74,155 @@ static void draw_hud_fallback_bar(const ElephantState *es,
                  (f32)PLATFORM_HUD_BAR_W * t, (f32)PLATFORM_HUD_BAR_H,
                  HUD_BAR_FILL);
 }
+
+#ifdef NF_DEBUG_INPUT
+/* ---- Diagnostic overlay: raw libogc WPAD state (NF_DEBUG_INPUT builds) ----
+ * Built with: make all EXTRA_CFLAGS=-DNF_DEBUG_INPUT
+ * Purpose: show on screen whether the host actually delivers Wiimote/Nunchuk/
+ * IR data to libogc ("can't move" diagnosis). Platform-only, stack-only,
+ * compiled out of the shipping build entirely. */
+
+#define NF_DBG_FONT_SIZE 16
+#define NF_DBG_LINE_H    20
+#define NF_DBG_COLOR     0x7CFF7CFFu /* bright green: obviously diagnostic */
+#define NF_DBG_Y0        (PLATFORM_HUD_Y + 4 * PLATFORM_HUD_LINE_H)
+
+static char *dbg_itoa(char *buf, s32 v) {
+    char tmp[14];
+    int n = 0;
+    u32 u;
+    if (v < 0) {
+        *buf++ = '-';
+        u = (u32)(-(v + 1)) + 1u; /* INT32_MIN-safe */
+    } else {
+        u = (u32)v;
+    }
+    do {
+        tmp[n++] = (char)('0' + (int)(u % 10u));
+        u /= 10u;
+    } while (u != 0u);
+    while (n > 0)
+        *buf++ = tmp[--n];
+    *buf = '\0';
+    return buf;
+}
+
+static char *dbg_hex(char *buf, u32 v) {
+    static const char digits[] = "0123456789ABCDEF";
+    char tmp[9];
+    int n = 0;
+    do {
+        tmp[n++] = digits[v & 0xFu];
+        v >>= 4;
+    } while (v != 0u && n < 8);
+    while (n > 0)
+        *buf++ = tmp[--n];
+    *buf = '\0';
+    return buf;
+}
+
+static char *dbg_f2(char *buf, f32 v) {
+    s32 ip;
+    u32 fp;
+    if (v < 0.0f) {
+        *buf++ = '-';
+        v = -v;
+    }
+    ip = (s32)v;
+    fp = (u32)((v - (f32)ip) * 100.0f + 0.5f);
+    if (fp >= 100u) {
+        ip += 1;
+        fp -= 100u;
+    }
+    buf = dbg_itoa(buf, ip);
+    *buf++ = '.';
+    *buf++ = (char)('0' + (int)(fp / 10u));
+    *buf++ = (char)('0' + (int)(fp % 10u));
+    *buf = '\0';
+    return buf;
+}
+
+static void dbg_draw_wpad(void) {
+    const WPADData *pad = WPAD_Data(0);
+    char line[96];
+    char *p;
+    int y = NF_DBG_Y0;
+
+    if (pad == NULL) {
+        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, y, "WPAD: no data on chan 0",
+                                NF_DBG_FONT_SIZE, NF_DBG_COLOR);
+        return;
+    }
+
+    /* Line 1: libogc error / WPAD subsystem state (2 = enabled) / data mask.
+     * err -1 = WPAD_ERR_NO_CONTROLLER: libogc sees no Wiimote at all. */
+    p = line;
+    p = dbg_itoa(p, (s32)pad->err);
+    *p++ = '/';
+    p = dbg_itoa(p, (s32)WPAD_GetStatus());
+    *p++ = '/';
+    p = dbg_hex(p, pad->data_present);
+    GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, y, line, NF_DBG_FONT_SIZE,
+                            NF_DBG_COLOR);
+    y += NF_DBG_LINE_H;
+
+    /* Line 2: extension type (0=none, 1=nunchuk, 255=unknown), then raw
+     * stick pos and center (u8 0..255, rest ~128) when a Nunchuk is seen. */
+    p = line;
+    p = dbg_itoa(p, (s32)pad->exp.type);
+    *p++ = ' ';
+    if (pad->exp.type == WPAD_EXP_NUNCHUK) {
+        const joystick_t *js = &pad->exp.nunchuk.js;
+        p = dbg_itoa(p, (s32)js->pos.x);
+        *p++ = ',';
+        p = dbg_itoa(p, (s32)js->pos.y);
+        *p++ = ' ';
+        p = dbg_itoa(p, (s32)js->center.x);
+        *p++ = ',';
+        p = dbg_itoa(p, (s32)js->center.y);
+    }
+    GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, y, line, NF_DBG_FONT_SIZE,
+                            NF_DBG_COLOR);
+    y += NF_DBG_LINE_H;
+
+    /* Line 3: normalized move vector (same formula as platform_input.c —
+     * this is what the core deadzone/movement sees), buttons held in hex
+     * (A = 0008, Home = 0100), then IR valid flag and x,y. */
+    {
+        f32 mx = 0.0f;
+        f32 mz = 0.0f;
+        if (pad->exp.type == WPAD_EXP_NUNCHUK) {
+            const joystick_t *js = &pad->exp.nunchuk.js;
+            const u8 cx = (js->center.x != 0u) ? js->center.x : 128u;
+            const u8 cy = (js->center.y != 0u) ? js->center.y : 128u;
+            mx = ((f32)js->pos.x - (f32)cx) / 128.0f;
+            mz = ((f32)js->pos.y - (f32)cy) / 128.0f;
+            if (mx < -1.0f)
+                mx = -1.0f;
+            else if (mx > 1.0f)
+                mx = 1.0f;
+            if (mz < -1.0f)
+                mz = -1.0f;
+            else if (mz > 1.0f)
+                mz = 1.0f;
+        }
+        p = line;
+        p = dbg_f2(p, mx);
+        *p++ = ',';
+        p = dbg_f2(p, mz);
+        *p++ = ' ';
+        p = dbg_hex(p, WPAD_ButtonsHeld(0));
+        *p++ = ' ';
+        p = dbg_itoa(p, pad->ir.valid ? 1 : 0);
+        *p++ = ' ';
+        p = dbg_itoa(p, (s32)pad->ir.x);
+        *p++ = ',';
+        p = dbg_itoa(p, (s32)pad->ir.y);
+        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, y, line, NF_DBG_FONT_SIZE,
+                                NF_DBG_COLOR);
+    }
+}
+#endif /* NF_DEBUG_INPUT */
 
 void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
     /* ---- 1. 3D scene ---------------------------------------------------- */
@@ -171,4 +324,8 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
     } else {
         draw_hud_fallback_bar(es, gc);
     }
+
+#ifdef NF_DEBUG_INPUT
+    dbg_draw_wpad();
+#endif
 }

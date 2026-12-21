@@ -26,7 +26,7 @@ all:
 
 clean:
 	@echo clean ...
-	@rm -fr build
+	@rm -fr build build-debug
 
 else
 
@@ -40,7 +40,7 @@ SOURCES     := src src/core src/platform
 INCLUDES    := src src/core src/platform
 DATA        := assets
 
-CFLAGS      := -g -O2 -Wall -Wextra -std=c11 $(MACHDEP) $(INCLUDE)
+CFLAGS      := -g -O2 -Wall -Wextra -std=c11 $(MACHDEP) $(INCLUDE) $(EXTRA_CFLAGS)
 CXXFLAGS    := $(CFLAGS) -std=c++17 -fno-rtti -fno-exceptions
 ASFLAGS     := -g $(MACHDEP)
 LDFLAGS     := -g $(MACHDEP) -Wl,-Map,$(notdir $@).map $(LIBPATHS)
@@ -87,7 +87,7 @@ $(BUILD):
 
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD)
+	@rm -fr $(BUILD) build-debug
 
 else
 
@@ -160,11 +160,25 @@ check-boundary:
 	fi
 	@echo "check-boundary: PASS (3/3 guards)"
 
+# --- Diagnostic input-HUD build ("can't move" diagnosis) -----------------------
+# Same sources plus -DNF_DEBUG_INPUT, compiled into build-debug/ so the
+# shipping build/ objects and .dol are never touched (make does not track
+# CFLAGS changes, so mixing variants in one build dir risks stale objects).
+# Shows raw WPAD state on screen: extension type, Nunchuk stick values,
+# normalized move vector, held buttons, IR. See platform_render.c.
+
+.PHONY: debug
+debug:
+	@$(MAKE) all BUILD=build-debug TARGET=nightfire_wii_debug \
+		EXTRA_CFLAGS=-DNF_DEBUG_INPUT
+
 .PHONY: help
 help:
 	@echo "Night Fire Wii build targets:"
 	@echo ""
 	@echo "  all              cross-compile build/nightfire_wii.dol (requires DEVKITPPC)"
+	@echo "  debug            cross-compile build-debug/nightfire_wii_debug.dol with"
+	@echo "                   the on-screen WPAD input diagnostic overlay"
 	@echo "  test             build + run host unit tests with clang (no devkitPro needed)"
 	@echo "  pcm              regenerate src/platform/platform_audio_pcm.h from assets/audio/ WAVs"
 	@echo "  check-boundary   grep guards: core purity, no heap, no nondeterminism"
