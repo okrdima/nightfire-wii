@@ -1,24 +1,40 @@
 /* sim.c — fixed-tick driver (contracts/core-api.md, data-model §9).
  *
- * Fixed internal order for determinism: elephant tick → derived campfire
- * light → input ring push → player movement/aim → visible set → telemetry.
+ * Fixed internal order for determinism (M6 data-model §9):
+ *   flow gate → elephant tick → derived campfire light → input ring push →
+ *   player movement/aim → controls (dash/swing) → spark update →
+ *   gather/stoke action → derived light refresh → flashlight cone + enemy
+ *   update → audio update → visible set → telemetry → game-over check.
  * Pure: no heap, no globals, no wall-clock reads; depends only on the two
  * states + the input sample.
  */
 #include "sim.h"
 
 #include <math.h>
+#include <stddef.h>
 
 #include "audio.h"
 #include "campfire_light.h"
+#include "controls.h"
 #include "elephant_state.h"
 #include "flashlight.h"
+#include "game_flow.h"
 #include "goldfish_ctx.h"
 #include "spark.h"
 #include "wood_gathering.h"
 
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input) {
+    if (elephant == NULL || goldfish == NULL || input == NULL)
+        return;
+
+    /* 0. Flow gate (M6): any non-PLAYING screen or consumed input freezes the
+     *    whole simulation (Elephant + Goldfish, cooldowns, input history). */
+    if (game_flow_handle_input(elephant, goldfish, input))
+        return;
+    if (goldfish->flow.screen != (u32)GAME_SCREEN_PLAYING)
+        return;
+
     const BalanceConfig *cfg = &elephant->balance;
 
     /* 1. Persistent (Elephant) update. */
@@ -97,22 +113,29 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
         goldfish->player.aim_valid = false;
     }
 
-    /* 3c. M3 spark particle update (Goldfish only). Existing particles age
+    /* 3c. M6 controls: dash/repel on B/Z and swing rising edge. */
+    const ControlsTickResult controls =
+        controls_tick(elephant, goldfish, input);
+
+    /* 3d. M3 spark particle update (Goldfish only). Existing particles age
      *     before any new burst is emitted below. */
     spark_update(goldfish, cfg);
 
-    /* 3d. M3 gather/stoke action on A-button press (FR-017/FR-018/FR-019):
-     *     context-sensitive — stoke near the fire with wood, else pickup. */
-    if ((input->buttons_down & SIM_BUTTON_INTERACT) != 0u)
+    /* 3e. M3 gather/stoke action on A press OR swing trigger (FR-017/018/019):
+     *     context-sensitive — stoke near the fire with wood, else pickup.
+     *     Both sources on the same tick still cause exactly one call. */
+    if ((input->buttons_down & SIM_BUTTON_INTERACT) != 0u ||
+        controls.swing_triggered != 0u) {
         wood_handle_interact(elephant, goldfish, goldfish->player.pos_x,
                              goldfish->player.pos_z);
+    }
 
-    /* 3e. Recompute the derived light so a stoke relights in the same tick
+    /* 3f. Recompute the derived light so a stoke relights in the same tick
      *     (FR-011; light is a pure function of current fuel). */
     goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel,
                                                         &elephant->balance);
 
-    /* 3f. M4 enemy step (FR-022/023/024): derive the pure flashlight cone
+    /* 3g. M4 enemy step (FR-022/023/024): derive the pure flashlight cone
      *     from the IR-projected player aim; enemies update only until the
      *     session-end contact latch fires (then they stay bit-frozen). */
     const FlashlightCone cone =
@@ -126,7 +149,7 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
             goldfish->session_over = 1u;
     }
 
-    /* 3g. M4 audio derived mix + core event emission (FR-025). */
+    /* 3h. M4 audio derived mix + core event emission (FR-025). */
     audio_update(elephant, goldfish);
 
     /* 4. Visible set: player entity id 0 + alive enemy ids 1..enemy_count,
@@ -147,4 +170,8 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
 
     /* 5. Telemetry. */
     goldfish->telemetry.tick_index++;
+
+    /* 6. M6 game-over transition when fuel is exhausted. */
+    if (elephant->campfire_fuel <= cfg->fuel_min)
+        game_flow_enter_game_over(elephant, goldfish);
 }

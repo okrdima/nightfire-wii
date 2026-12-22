@@ -33,6 +33,17 @@ void platform_input_poll(SimInput *out) {
     out->buttons_held = WPAD_ButtonsHeld(0);
     out->buttons_down = WPAD_ButtonsDown(0);
 
+    /* M6 accelerometer sample (g units); zero when no controller data. */
+    if (pad != NULL) {
+        out->accel_x = pad->gforce.x;
+        out->accel_y = pad->gforce.y;
+        out->accel_z = pad->gforce.z;
+    } else {
+        out->accel_x = 0.0f;
+        out->accel_y = 0.0f;
+        out->accel_z = 0.0f;
+    }
+
     /* Missing Nunchuk: keep ticking with zeroed analog input, never crash. */
     out->move_x = 0.0f;
     out->move_z = 0.0f;

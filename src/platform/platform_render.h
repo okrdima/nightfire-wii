@@ -46,6 +46,18 @@
 #define PLATFORM_ENEMY_HEAD_Y    1.02f
 #define PLATFORM_ENEMY_COLOR     0x0A0A12FFu
 
+/* M6 menu / overlay presentation (read-only core state; no gameplay math). */
+#define PLATFORM_SCREEN_W              640
+#define PLATFORM_SCREEN_H              480
+#define PLATFORM_OVERLAY_DIM_COLOR     0x000000B0u
+#define PLATFORM_OVERLAY_SELECT_COLOR  0xFFB84DFFu
+#define PLATFORM_OVERLAY_MUTED_COLOR   0xB8A98CFFu
+#define PLATFORM_OVERLAY_PANEL_COLOR   0x2A1E1070u
+#define PLATFORM_MENU_TITLE_SIZE       28
+#define PLATFORM_MENU_ITEM_SIZE        20
+#define PLATFORM_MENU_SMALL_SIZE       14
+#define PLATFORM_MENU_LINE_H           42
+
 /* Records whether GRRLIB_InitSystemFont() succeeded (0). When false the HUD
  * degrades to a primitive fuel bar instead of drawing garbage/crashing. */
 void platform_render_set_hud_text_ok(bool ok);

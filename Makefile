@@ -26,7 +26,7 @@ all:
 
 clean:
 	@echo clean ...
-	@rm -fr build build-debug
+	@rm -fr build build-debug build-capture
 
 else
 
@@ -87,7 +87,7 @@ $(BUILD):
 
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) build-debug
+	@rm -fr $(BUILD) build-debug build-capture
 
 else
 
@@ -138,6 +138,27 @@ $(PCM_GEN): tools/wav2c.c
 	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off \
 		-o $(PCM_GEN) tools/wav2c.c -lm
 
+# --- Offline texture baker (M7) --------------------------------------------------
+# Bakes the deterministic procedural textures (ground/wood/stone/cloth/enemy/
+# glow/vignette + the pixel-font atlas) into
+# src/platform/platform_textures_data.h as const GX-tiled RGBA8 arrays.
+# Host-only (clang, no devkitPro); the generated header is checked in, so
+# `make all` never needs this tool.
+
+TEX_GEN     := build/bake_textures
+TEX_HEADER  := src/platform/platform_textures_data.h
+
+.PHONY: textures
+textures: $(TEX_GEN)
+	./$(TEX_GEN) > $(TEX_HEADER).tmp
+	@mv $(TEX_HEADER).tmp $(TEX_HEADER)
+	@echo "regenerated $(TEX_HEADER)"
+
+$(TEX_GEN): tools/bake_textures.c src/core/pixel_font.h
+	@mkdir -p build
+	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off \
+		-Isrc/core -o $(TEX_GEN) tools/bake_textures.c -lm
+
 # --- Static boundary guards (research D2) -------------------------------------
 # Each guard prints its rule name; a violation lists file:line and fails.
 
@@ -172,6 +193,17 @@ debug:
 	@$(MAKE) all BUILD=build-debug TARGET=nightfire_wii_debug \
 		EXTRA_CFLAGS=-DNF_DEBUG_INPUT
 
+# --- Deterministic capture build (M7, contract §7) --------------------------------
+# Same sources plus -DNF_CAPTURE: one sim tick per frame and a scripted input
+# timeline (platform_capture.c), compiled into build-capture/ so the shipping
+# objects are never touched. The real renderer still runs, so this exercises
+# the same scene/UI code paths as the shipping build.
+
+.PHONY: capture
+capture:
+	@$(MAKE) all BUILD=build-capture TARGET=nightfire_wii_capture \
+		EXTRA_CFLAGS=-DNF_CAPTURE
+
 .PHONY: help
 help:
 	@echo "Night Fire Wii build targets:"
@@ -179,8 +211,11 @@ help:
 	@echo "  all              cross-compile build/nightfire_wii.dol (requires DEVKITPPC)"
 	@echo "  debug            cross-compile build-debug/nightfire_wii_debug.dol with"
 	@echo "                   the on-screen WPAD input diagnostic overlay"
+	@echo "  capture          cross-compile build-capture/nightfire_wii_capture.dol with"
+	@echo "                   the deterministic scripted-input timeline (-DNF_CAPTURE)"
 	@echo "  test             build + run host unit tests with clang (no devkitPro needed)"
 	@echo "  pcm              regenerate src/platform/platform_audio_pcm.h from assets/audio/ WAVs"
+	@echo "  textures         regenerate src/platform/platform_textures_data.h (offline baker)"
 	@echo "  check-boundary   grep guards: core purity, no heap, no nondeterminism"
 	@echo "  clean            remove build/ entirely"
 	@echo "  help             print this table"

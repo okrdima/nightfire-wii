@@ -37,6 +37,12 @@ void hud_format_fuel(f32 fuel, char *out, u32 cap);
  * `cap` bytes including the NUL. */
 void hud_format_carried(u32 carried, u32 limit, char *out, u32 cap);
 
+/* "MM:SS" for seconds > 0, "--:--" for <= 0; bounded NUL-terminated. */
+void hud_format_record(f32 seconds, char *out, u32 cap);
+
+/* "Best: MM:SS" / "Best: --:--"; bounded NUL-terminated. */
+void hud_format_best(f32 best_time_sec, char *out, u32 cap);
+
 /* Fills fuel/timer/best from ElephantState (carried_text = "0/<limit>").
  * Never writes outside `out`. */
 void hud_snapshot_build(const ElephantState *es, HudSnapshot *out);

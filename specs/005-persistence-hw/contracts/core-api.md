@@ -2,6 +2,8 @@
 
 Pure C11, zero hardware headers, zero heap allocation, zero globals. Compiles cleanly under native macOS `clang` and `devkitPPC`. Never includes `goldfish_ctx.h`.
 
+> **Implementation status (2026-12-21):** implemented in `src/core/save_codec.c` and verified by `tests/test_save_codec.c` (16 M5 host tests, all passing).
+
 ## Constants
 
 ```c

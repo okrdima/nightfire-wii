@@ -1,14 +1,22 @@
-/* save_codec.h — pure C11 16-byte save.bin codec (FR-029, FR-031, M5).
+/* save_codec.h — pure C11 save.bin codec, v2 current + v1 legacy (M6, FR-041).
  *
  * Host-testable with zero hardware headers, zero heap allocation, and zero
- * global state (Constitution I & II). Only ElephantState.best_time_sec is
+ * global state (Constitution I & II). Only ElephantState.best_times[] is
  * serialized; GoldfishContext is never referenced or persisted.
  *
- * Wire layout (16 bytes, explicit little-endian for Wii BE / host LE parity):
- *   [0..3]   magic         "NFW1" (ASCII 0x4E, 0x46, 0x57, 0x31)
- *   [4..7]   version       u32 LE (SAVE_FORMAT_VERSION == 1u)
- *   [8..11]  best_time_sec IEEE-754 f32 LE (finite, >= 0.0f)
- *   [12..15] crc32         u32 LE (IEEE 802.3 CRC-32 over bytes [0..11])
+ * v2 wire layout (24 bytes, explicit little-endian):
+ *   [0..3]   magic         "NFW2"
+ *   [4..7]   version       u32 LE (SAVE_FORMAT_VERSION == 2u)
+ *   [8..11]  best[Survival]  IEEE-754 f32 LE (finite, >= 0.0f)
+ *   [12..15] best[Chill]     IEEE-754 f32 LE (finite, >= 0.0f)
+ *   [16..19] best[Hardcore]  IEEE-754 f32 LE (finite, >= 0.0f)
+ *   [20..23] crc32         u32 LE (IEEE 802.3 CRC-32 over bytes [0..19])
+ *
+ * v1 legacy layout (16 bytes, read-only migration):
+ *   [0..3]   magic         "NFW1"
+ *   [4..7]   version       u32 LE (1u)
+ *   [8..11]  best_time_sec IEEE-754 f32 LE
+ *   [12..15] crc32         u32 LE over bytes [0..11]
  */
 #ifndef NF_CORE_SAVE_CODEC_H
 #define NF_CORE_SAVE_CODEC_H
@@ -18,14 +26,20 @@
 
 #include "core_types.h"
 #include "elephant_state.h"
+#include "game_mode.h"
 
-#define SAVE_BIN_SIZE       16u
-#define SAVE_MAGIC_LEN      4u
-#define SAVE_VERSION_OFFSET 4u
-#define SAVE_BEST_OFFSET    8u
-#define SAVE_CRC_OFFSET     12u
-#define SAVE_FORMAT_VERSION 1u
-#define SAVE_MAGIC_BYTES    "NFW1"
+#define SAVE_BIN_SIZE_V1       16u
+#define SAVE_BIN_SIZE          24u
+#define SAVE_MAGIC_LEN         4u
+#define SAVE_MAGIC_V1          "NFW1"
+#define SAVE_MAGIC_BYTES       "NFW2"
+#define SAVE_FORMAT_VERSION_V1 1u
+#define SAVE_FORMAT_VERSION    2u
+#define SAVE_VERSION_OFFSET    4u
+#define SAVE_RECORDS_OFFSET    8u
+#define SAVE_BEST_OFFSET       SAVE_RECORDS_OFFSET /* legacy v1 alias */
+#define SAVE_CRC_OFFSET_V1     12u
+#define SAVE_CRC_OFFSET        20u
 
 typedef enum SaveStatus {
     SAVE_OK = 0,
@@ -40,32 +54,43 @@ typedef enum SaveStatus {
     SAVE_ERR_IO
 } SaveStatus;
 
+typedef enum SaveFormat {
+    SAVE_FORMAT_V1 = 1,
+    SAVE_FORMAT_V2 = 2
+} SaveFormat;
+
 /* Compute IEEE 802.3 CRC-32 (poly 0xEDB88320u, init/xor 0xFFFFFFFFu).
  * Returns 0u if data is NULL or len is 0u. */
 u32 save_crc32(const u8 *data, size_t len);
 
-/* Encode a validated best time value (finite, >= 0.0f) into a 16-byte LE buffer.
- * Canonicalizes -0.0f to +0.0f. Leaves out_buf untouched on error. */
-SaveStatus save_encode_best_time(f32 best_time_sec, u8 out_buf[SAVE_BIN_SIZE]);
-
-/* Validate and decode a 16-byte buffer.
- * Checks: null args -> exact size (16) -> magic -> version -> CRC-32 ->
- * finite & non-negative value. Leaves *out_best_time_sec untouched on error. */
+/* Legacy v1 helpers (16-byte "NFW1" record). save_decode_best_time keeps
+ * M5's size-first validation (exact 16 -> magic -> version -> CRC -> value). */
+SaveStatus save_encode_best_time(f32 best_time_sec,
+                                 u8 out_buf[SAVE_BIN_SIZE_V1]);
 SaveStatus save_decode_best_time(const u8 *buf, size_t len,
                                  f32 *out_best_time_sec);
 
-/* Update es->best_time_sec iff candidate_sec is finite, >= 0.0f, and strictly
- * greater than es->best_time_sec. Returns true iff updated. */
-bool save_commit_best(ElephantState *es, f32 candidate_sec);
+/* Current v2 multi-mode helpers (24-byte "NFW2" record). */
+SaveStatus save_encode_records(const f32 best_times[GAME_MODE_COUNT],
+                               u8 out_buf[SAVE_BIN_SIZE]);
+/* Auto-detects v1/v2; out_format may be NULL. Validation order: null args ->
+ * >= 8 header bytes -> magic -> version matches magic -> exact size -> CRC ->
+ * finite/non-negative values. v1 maps to {value, 0, 0}. On error leaves
+ * outputs and *out_format untouched. */
+SaveStatus save_decode_records(const u8 *buf, size_t len,
+                               f32 out_best_times[GAME_MODE_COUNT],
+                               SaveFormat *out_format);
 
-/* Serialize ElephantState.best_time_sec only into a 16-byte buffer. */
+/* v2 encode from es->best_times[0..2]. */
 SaveStatus save_encode_from_elephant(const ElephantState *es,
                                      u8 out_buf[SAVE_BIN_SIZE]);
-
-/* Validate buf and update es->best_time_sec on SAVE_OK; leaves es unchanged
- * on any error (graceful RAM-only degradation). */
+/* Auto-detect v1/v2 and assign es->best_times[] only on SAVE_OK. */
 SaveStatus save_decode_into_elephant(ElephantState *es, const u8 *buf,
                                      size_t len);
+
+/* Strict per-mode improvement: mode must be < GAME_MODE_COUNT; candidate
+ * finite and >= 0; updates only best_times[mode] iff candidate > current. */
+bool save_commit_best(ElephantState *es, GameMode mode, f32 candidate_sec);
 
 /* Static diagnostic label for any SaveStatus value (never NULL). */
 const char *save_status_str(SaveStatus status);

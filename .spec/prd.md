@@ -39,3 +39,9 @@
 - **M3:** Seed-based prop/wood scattering, pickup/carry/stoke loop + spark particles.
 - **M4:** Shadow enemies, flashlight repulsion, `aesndlib` audio.
 - **M5:** SD card `save.bin` persistence, `wiiload` hardware testing & deadzone tuning.
+
+## 8. Visual Direction
+- **Target look:** "Emberlight Low-Poly" — a warm, fire-lit low-poly clearing at night with deep blue-black shadows, chunky pixel textures, a hero campfire, and minimal cream-on-dark UI.
+- **Reference:** [emeraldpowder/NightFire](https://github.com/emeraldpowder/NightFire) is used for high-level visual/UX inspiration only; no code, assets, fonts, or audio are copied (no license found).
+- **Details:** see `docs/art-direction.md` for palette, scene/camera/lighting translation to GRRLIB/GX, UI skin, and proposed visual-pass phases.
+

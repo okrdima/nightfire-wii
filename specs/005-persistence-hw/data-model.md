@@ -1,9 +1,11 @@
 # Data Model: M5 — Persistence & Hardware
 
 **Feature**: `specs/005-persistence-hw`
-**Date**: 2026-12-19
+**Updated**: 2026-12-21
 
 ## 1. Wire Format: `save.bin` (16 bytes, little-endian)
+
+Path: `sd:/apps/nightfire_wii/save.bin`
 
 | Offset | Size | Field | Type / Encoding | Constraints |
 |--------|------|-------|-----------------|-------------|
@@ -20,10 +22,11 @@ Header+payload covered by CRC: `SAVE_CRC_OFFSET = 12u` bytes (`0..11`).
 | Field / Entity | Classification | Persisted? | Notes |
 |----------------|----------------|------------|-------|
 | `ElephantState.best_time_sec` | **Elephant** | **Yes** | Only field written to / read from `save.bin` |
-| `ElephantState.world_seed`, `session_time_sec`, `campfire_fuel`, `static_props`, `balance` | **Elephant** | No (M5 scope) | Session/config invariants, not part of `save.bin` v1 |
+| `ElephantState.world_seed`, `session_time_sec`, `campfire_fuel`, `static_props`, `enemies`, `balance` | **Elephant** | No (M5 scope) | Session/config invariants, not part of `save.bin` v1 |
 | `GoldfishContext` (entire struct) | **Goldfish** | **Never** | Transient per-tick data; `save_codec.h` does not include `goldfish_ctx.h` |
 | `SaveStatus` | Transient return code | No | Pure function outcome |
-| `BalanceConfig.analog_deadzone` | **Elephant** (frozen config) | No | `0.15f`, single source of truth for core movement filter |
+| `BalanceConfig.analog_deadzone` | **Elephant** (config) | No | `0.15f`, single source of truth for core movement filter |
+| `over_committed` (file-local in `main.c`) | **Goldfish** (per-session control) | No | One-shot guard so the session-end save runs at most once |
 
 ## 3. `SaveStatus` Enum
 
@@ -42,12 +45,14 @@ Header+payload covered by CRC: `SAVE_CRC_OFFSET = 12u` bytes (`0..11`).
 
 ## 4. State Transitions for `best_time_sec`
 
-1. **Boot load**:
+1. **Boot load** (`src/platform/main.c`):
    - `platform_save_init()` mounts SD via `libfat` (failure → RAM-only mode).
-   - `platform_save_load(&es)` reads bytes and runs `save_decode_into_elephant(&es, buf, n)`.
-   - On `SAVE_OK`: `es.best_time_sec` is updated to the decoded value.
-   - On any error: `es.best_time_sec` is unchanged (stays `0.0f` after `elephant_state_init`).
-2. **Session end commit**:
+   - `platform_save_load(&g_elephant)` reads bytes and runs `save_decode_into_elephant(&g_elephant, buf, n)`.
+   - On `SAVE_OK`: `g_elephant.best_time_sec` is updated to the decoded value.
+   - On any error: `g_elephant.best_time_sec` is unchanged (stays `0.0f` after `elephant_state_init`).
+   - HUD reads `best_time_sec`: `Best: MM:SS` when `> 0.0f`, `Best: --:--` otherwise.
+2. **Session end commit** (`src/platform/main.c`, once when `campfire_fuel <= 0.0f`):
+   - `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` calls `save_commit_best` first.
    - `save_commit_best(&es, candidate_sec)` updates `es.best_time_sec = candidate_sec` **only if** `isfinite(candidate_sec) && candidate_sec >= 0.0f && candidate_sec > es.best_time_sec`.
    - Equal (`==`) or worse (`<`) values return `false` and perform no mutation and no disk write.
-   - `platform_save_save_if_best(&es, candidate_sec)` calls `save_commit_best` first, then encodes and writes `save.bin`. If SD write fails, the new RAM record remains valid for the current session.
+   - On a new best, the 16-byte record is encoded and written to `save.bin`. If SD write fails, the new RAM record remains valid for the current session and the HUD still updates.

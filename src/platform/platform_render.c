@@ -9,6 +9,7 @@
 
 #include <grrlib.h>
 
+#include "game_mode.h"
 #include "hud_format.h"
 
 #ifdef NF_DEBUG_INPUT
@@ -187,7 +188,8 @@ static void dbg_draw_wpad(void) {
 
     /* Line 3: normalized move vector (same formula as platform_input.c —
      * this is what the core deadzone/movement sees), buttons held in hex
-     * (A = 0008, Home = 0100), then IR valid flag and x,y. */
+     * (A = 0x0008, + = 0x1000, Home = 0x0080, Nunchuk Z = 0x00010000),
+     * then IR valid flag and x,y. */
     {
         f32 mx = 0.0f;
         f32 mz = 0.0f;
@@ -224,9 +226,130 @@ static void dbg_draw_wpad(void) {
 }
 #endif /* NF_DEBUG_INPUT */
 
+/* ---- M6 menu overlays (read-only core state + core-provided strings) ----- */
+
+static void draw_menu_title(const char *title, const char *subtitle) {
+    if (!g_hud_text_ok)
+        return;
+    GRRLIB_PrintfSystemFont(220.0f, 54.0f, title, PLATFORM_MENU_TITLE_SIZE,
+                            PLATFORM_HUD_COLOR);
+    if (subtitle != NULL) {
+        GRRLIB_PrintfSystemFont(232.0f, 96.0f, subtitle,
+                                PLATFORM_MENU_SMALL_SIZE,
+                                PLATFORM_OVERLAY_MUTED_COLOR);
+    }
+}
+
+static void draw_menu_item(f32 x, f32 y, bool selected, const char *label,
+                           int size) {
+    if (selected) {
+        draw_rect_2d(x - 26.0f, y - 4.0f, 420.0f, (f32)size + 12.0f,
+                     PLATFORM_OVERLAY_PANEL_COLOR);
+    }
+    if (!g_hud_text_ok)
+        return;
+    if (selected) {
+        GRRLIB_PrintfSystemFont(x - 20.0f, y, ">", size,
+                                PLATFORM_OVERLAY_SELECT_COLOR);
+    }
+    GRRLIB_PrintfSystemFont(x, y, label, size,
+                            selected ? PLATFORM_OVERLAY_SELECT_COLOR
+                                     : PLATFORM_HUD_COLOR);
+}
+
+static void draw_mode_select_overlay(const ElephantState *es,
+                                     const GoldfishContext *gc) {
+    draw_menu_title("NIGHT FIRE", "SELECT MODE");
+
+    const u32 selected = gc->flow.mode_index;
+    for (u32 m = 0u; m < (u32)GAME_MODE_COUNT; m++) {
+        const GameModeInfo *info = game_mode_info((GameMode)m);
+        const bool sel = (selected == m);
+        const f32 y = 150.0f + (f32)m * 100.0f;
+        char best[HUD_TEXT_BEST];
+
+        hud_format_best(es->best_times[m], best, HUD_TEXT_BEST);
+        if (sel) {
+            draw_rect_2d(76.0f, y - 6.0f, 488.0f, 88.0f,
+                         PLATFORM_OVERLAY_PANEL_COLOR);
+        }
+        if (g_hud_text_ok) {
+            if (sel) {
+                GRRLIB_PrintfSystemFont(86.0f, y, ">", 24,
+                                        PLATFORM_OVERLAY_SELECT_COLOR);
+            }
+            GRRLIB_PrintfSystemFont(112.0f, y, info->name, 24,
+                                    sel ? PLATFORM_OVERLAY_SELECT_COLOR
+                                        : PLATFORM_HUD_COLOR);
+            GRRLIB_PrintfSystemFont(112.0f, y + 30.0f, info->description,
+                                    PLATFORM_MENU_SMALL_SIZE,
+                                    PLATFORM_OVERLAY_MUTED_COLOR);
+            GRRLIB_PrintfSystemFont(112.0f, y + 50.0f, best,
+                                    PLATFORM_MENU_SMALL_SIZE,
+                                    PLATFORM_HUD_COLOR);
+        }
+    }
+    if (g_hud_text_ok) {
+        GRRLIB_PrintfSystemFont(168.0f, 446.0f, "D-Pad: Select   A: Start",
+                                PLATFORM_MENU_SMALL_SIZE,
+                                PLATFORM_OVERLAY_MUTED_COLOR);
+    }
+}
+
+static void draw_pause_overlay(const GoldfishContext *gc) {
+    draw_rect_2d(0.0f, 0.0f, (f32)PLATFORM_SCREEN_W,
+                 (f32)PLATFORM_SCREEN_H, PLATFORM_OVERLAY_DIM_COLOR);
+    draw_menu_title("PAUSED", NULL);
+    for (u32 i = 0u; i < GAME_PAUSE_ITEM_COUNT; i++) {
+        const f32 y = 170.0f + (f32)i * (f32)PLATFORM_MENU_LINE_H;
+        draw_menu_item(180.0f, y, gc->flow.pause_index == i,
+                       game_flow_pause_item_label(i),
+                       PLATFORM_MENU_ITEM_SIZE);
+    }
+}
+
+static void draw_game_over_overlay(const ElephantState *es,
+                                   const GoldfishContext *gc) {
+    HudSnapshot snap;
+    hud_snapshot_build_gc(es, gc, &snap);
+
+    draw_rect_2d(0.0f, 0.0f, (f32)PLATFORM_SCREEN_W,
+                 (f32)PLATFORM_SCREEN_H, PLATFORM_OVERLAY_DIM_COLOR);
+    draw_menu_title("GAME OVER", NULL);
+
+    if (g_hud_text_ok) {
+        GRRLIB_PrintfSystemFont(210.0f, 130.0f, "TIME",
+                                PLATFORM_MENU_SMALL_SIZE,
+                                PLATFORM_OVERLAY_MUTED_COLOR);
+        GRRLIB_PrintfSystemFont(290.0f, 128.0f, snap.timer_text, 22,
+                                PLATFORM_HUD_COLOR);
+        GRRLIB_PrintfSystemFont(210.0f, 162.0f, "MODE",
+                                PLATFORM_MENU_SMALL_SIZE,
+                                PLATFORM_OVERLAY_MUTED_COLOR);
+        GRRLIB_PrintfSystemFont(290.0f, 160.0f,
+                                game_mode_info(es->mode)->name, 22,
+                                PLATFORM_HUD_COLOR);
+        GRRLIB_PrintfSystemFont(210.0f, 198.0f, snap.best_text, 18,
+                                PLATFORM_HUD_COLOR);
+        if (gc->flow.new_record != 0u) {
+            GRRLIB_PrintfSystemFont(210.0f, 226.0f, "NEW RECORD!", 22,
+                                    PLATFORM_OVERLAY_SELECT_COLOR);
+        }
+    }
+
+    for (u32 i = 0u; i < GAME_GAMEOVER_ITEM_COUNT; i++) {
+        const f32 y = 296.0f + (f32)i * (f32)PLATFORM_MENU_LINE_H;
+        draw_menu_item(180.0f, y, gc->flow.gameover_index == i,
+                       game_flow_gameover_item_label(i),
+                       PLATFORM_MENU_ITEM_SIZE);
+    }
+}
+
 void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
-    /* ---- 1. 3D scene ---------------------------------------------------- */
-    if (gc->visible_count != 0u) {
+    const u32 screen = gc->flow.screen;
+
+    /* ---- 1. 3D scene (hidden on MODE_SELECT so stale sessions never show) */
+    if (screen != (u32)GAME_SCREEN_MODE_SELECT && gc->visible_count != 0u) {
         const f32 px = gc->player.pos_x;
         const f32 pz = gc->player.pos_z;
         const f32 yaw = gc->player.yaw;
@@ -303,26 +426,36 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
     /* ---- 2. Restore 2D projection for the overlay (research D7) --------- */
     GRRLIB_2dMode();
 
-    /* ---- 3. HUD: pure core formatting of read-only ElephantState --------- */
-    HudSnapshot snap; /* stack local, never stored in either EGM struct */
-    hud_snapshot_build_gc(es, gc, &snap);
+    /* ---- 3. Screen overlay selected by transient flow state (M6) -------- */
+    if (screen == (u32)GAME_SCREEN_PLAYING) {
+        /* HUD: pure core formatting of read-only ElephantState. */
+        HudSnapshot snap; /* stack local, never stored in either EGM struct */
+        hud_snapshot_build_gc(es, gc, &snap);
 
-    if (g_hud_text_ok) {
-        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_Y,
-                                snap.fuel_text, PLATFORM_HUD_FONT_SIZE,
-                                PLATFORM_HUD_COLOR);
-        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_Y + PLATFORM_HUD_LINE_H,
-                                snap.timer_text, PLATFORM_HUD_FONT_SIZE,
-                                PLATFORM_HUD_COLOR);
-        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X,
-                                PLATFORM_HUD_Y + 2 * PLATFORM_HUD_LINE_H,
-                                snap.best_text, PLATFORM_HUD_FONT_SIZE,
-                                PLATFORM_HUD_COLOR);
-        GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_CARRIED_Y,
-                                snap.carried_text, PLATFORM_HUD_FONT_SIZE,
-                                PLATFORM_HUD_COLOR);
+        if (g_hud_text_ok) {
+            GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_Y,
+                                    snap.fuel_text, PLATFORM_HUD_FONT_SIZE,
+                                    PLATFORM_HUD_COLOR);
+            GRRLIB_PrintfSystemFont(PLATFORM_HUD_X,
+                                    PLATFORM_HUD_Y + PLATFORM_HUD_LINE_H,
+                                    snap.timer_text, PLATFORM_HUD_FONT_SIZE,
+                                    PLATFORM_HUD_COLOR);
+            GRRLIB_PrintfSystemFont(PLATFORM_HUD_X,
+                                    PLATFORM_HUD_Y + 2 * PLATFORM_HUD_LINE_H,
+                                    snap.best_text, PLATFORM_HUD_FONT_SIZE,
+                                    PLATFORM_HUD_COLOR);
+            GRRLIB_PrintfSystemFont(PLATFORM_HUD_X, PLATFORM_HUD_CARRIED_Y,
+                                    snap.carried_text, PLATFORM_HUD_FONT_SIZE,
+                                    PLATFORM_HUD_COLOR);
+        } else {
+            draw_hud_fallback_bar(es, gc);
+        }
+    } else if (screen == (u32)GAME_SCREEN_PAUSED) {
+        draw_pause_overlay(gc);
+    } else if (screen == (u32)GAME_SCREEN_GAME_OVER) {
+        draw_game_over_overlay(es, gc);
     } else {
-        draw_hud_fallback_bar(es, gc);
+        draw_mode_select_overlay(es, gc);
     }
 
 #ifdef NF_DEBUG_INPUT

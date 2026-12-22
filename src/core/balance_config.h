@@ -65,6 +65,13 @@ typedef struct BalanceConfig {
     u32 audio_cue_interval_ticks;   /* 180u   tier-1 hiss interval */
     u32 audio_cue_min_interval_ticks; /* 60u  tier-3 hiss interval */
     f32 audio_ambience_intensity;   /* 0.35f  night ambience bed   */
+    /* M6 control tunables (FR-045..FR-047, research D6/D7). */
+    f32 dash_distance;              /* 2.0f   units per dash      */
+    f32 dash_repel_radius;          /* 6.0f   inclusive radius    */
+    f32 dash_repel_push;            /* 3.0f   radial push         */
+    u32 dash_cooldown_ticks;        /* 120u   2.0 s at 60 Hz      */
+    f32 swing_accel_threshold_g;    /* 1.6f   |accel| threshold   */
+    u32 swing_debounce_ticks;       /* 18u    0.3 s at 60 Hz      */
 } BalanceConfig;
 
 /* Returns the frozen default table (research D4). Pure, returns by value. */

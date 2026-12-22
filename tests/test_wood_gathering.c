@@ -79,7 +79,7 @@ TEST(test_pickup_removes_prop_and_increments_carry) {
                       (int)es.static_props[i].active);
     }
     ASSERT_EQ_F(before.session_time_sec, es.session_time_sec);
-    ASSERT_EQ_F(before.best_time_sec, es.best_time_sec);
+    ASSERT_MEM_EQ(before.best_times, es.best_times, sizeof before.best_times);
     ASSERT_EQ_U32(before.world_seed, es.world_seed);
 }
 
@@ -236,7 +236,7 @@ TEST(test_stoke_emits_sparks_without_writing_other_elephant_fields) {
     add_prop(&es, 0u, 1.0f, 0.0f, WOOD_KIND_BRANCH);
     goldfish_ctx_init(&gc);
     es.campfire_fuel = 33.0f;
-    es.best_time_sec = 12.5f;
+    es.best_times[GAME_MODE_SURVIVAL] = 12.5f;
     es.session_time_sec = 7.25f;
     ASSERT_EQ_U32(1u, wood_pickup(&es, &gc, 0.0f, 0.0f));
 

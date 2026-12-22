@@ -1,4 +1,4 @@
-/* platform_save.h — thin Wii SD/FAT adapter for save.bin (FR-030, FR-031, M5).
+/* platform_save.h — thin Wii SD/FAT adapter for save.bin (M5 v1, M6 v2).
  *
  * All filesystem/libfat I/O lives in src/platform/platform_save.c. Encoding,
  * decoding, versioning, and CRC-32 validation delegate to src/core/save_codec.h.
@@ -24,13 +24,19 @@ bool platform_save_init(void);
 /* Returns whether platform_save_init() succeeded. */
 bool platform_save_is_ready(void);
 
-/* Read PLATFORM_SAVE_PATH and validate into es->best_time_sec via save_codec.
- * On missing SD, missing file, or any corruption, leaves es unchanged. */
+/* Read PLATFORM_SAVE_PATH and validate into es->best_times[] via save_codec
+ * (accepts 16-byte v1 and 24-byte v2). On missing SD, missing file, or any
+ * corruption, leaves es unchanged. */
 SaveStatus platform_save_load(ElephantState *es);
 
-/* Update es->best_time_sec strictly when candidate_sec is better, then write
- * the 16-byte record to PLATFORM_SAVE_PATH (creating parent directories as
- * needed). On SD failure, the new RAM record in es remains intact. */
+/* Serialize es->best_times[] as v2 and write the 24-byte record to
+ * PLATFORM_SAVE_PATH (creating parent directories as needed). RAM records are
+ * untouched; SD failure returns SAVE_ERR_NO_SD / SAVE_ERR_IO silently. */
+SaveStatus platform_save_write(const ElephantState *es);
+
+/* Commit candidate_sec into es->best_times[es->mode] strictly when better,
+ * then write v2 to PLATFORM_SAVE_PATH. On SD failure, the new RAM record in
+ * es remains intact. */
 SaveStatus platform_save_save_if_best(ElephantState *es, f32 candidate_sec);
 
 #endif /* NF_PLATFORM_SAVE_H */

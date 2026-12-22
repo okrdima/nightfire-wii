@@ -10,7 +10,7 @@ Thin Wii SD/FAT adapter wrapping `src/core/save_codec.h`. All hardware/filesyste
 #define PLATFORM_SAVE_PATH     "sd:/apps/nightfire_wii/save.bin"
 ```
 
-> **Path note**: Uses `nightfire_wii` (underscore) to match `.spec/prd.md` §6, `AGENTS.md` §6, `.agents/rules/wii-hardware.md` §6, and `Makefile` `TARGET := nightfire_wii` (see `research.md` D3). `specs/005-persistence-hw/spec.md` writes `nightfire-wii` (hyphen).
+> **Path note**: Uses `nightfire_wii` (underscore) to match `.spec/prd.md` §6, `AGENTS.md` §6, `.agents/rules/wii-hardware.md` §6, and `Makefile` `TARGET := nightfire_wii` (see `research.md` D3). The spec was corrected to the same spelling on 2026-12-21.
 
 ## Functions
 
@@ -36,11 +36,6 @@ Thin Wii SD/FAT adapter wrapping `src/core/save_codec.h`. All hardware/filesyste
 - Ensures `PLATFORM_SAVE_DIR_ROOT` and `PLATFORM_SAVE_DIR_APP` exist (`mkdir(..., 0755)`, ignoring `EEXIST`).
 - Opens `PLATFORM_SAVE_PATH` (`"wb"`), writes exactly `SAVE_BIN_SIZE` bytes in one `fwrite`, flushes, and closes. Returns `SAVE_ERR_IO` on any I/O error (RAM record still intact) or `SAVE_OK` on success.
 
-## Integration Note (Deferred Outside M5 Lane)
+## Integration Note
 
-> **Status (post-merge on `master`): integrated.** `main.c` now calls `platform_save_init()` + `platform_save_load(&g_elephant)` at boot and `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` once when `campfire_fuel <= 0.0f`; `tests/test_main.c` registers `nf_suite_save_codec_run()` directly.
-
-`src/platform/main.c` is frozen on `feat/m5-save-codec` so parallel lanes merge cleanly. After merging M2–M5:
-1. Call `platform_save_init()` during boot in `main.c` (before the loop, after `VIDEO_Init()`).
-2. Call `platform_save_load(&g_elephant)` right after `elephant_state_init(&g_elephant, ...)`.
-3. Call `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` when a round ends (`campfire_fuel <= 0.0f`).
+> **Status (post-merge on `master`): integrated.** `src/platform/main.c` calls `platform_save_init()` + `platform_save_load(&g_elephant)` at boot and `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` once when `campfire_fuel <= 0.0f`; `tests/test_main.c` registers `nf_suite_save_codec_run()` directly. HUD display of the loaded best time is already provided by `hud_snapshot_build_gc()` / `platform_render.c` (`Best: MM:SS` or `Best: --:--`).

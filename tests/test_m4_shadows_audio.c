@@ -192,7 +192,7 @@ TEST(test_elephant_state_init_spawns_seeded_enemies) {
 TEST(test_enemy_spawn_apply_writes_only_enemy_fields) {
     ElephantState es;
     elephant_state_init(&es, 0x55AA55AAu);
-    es.best_time_sec = 12.5f;
+    es.best_times[GAME_MODE_SURVIVAL] = 12.5f;
     es.session_time_sec = 4.25f;
     es.campfire_fuel = 33.0f;
     es.static_props[3].x = 1.0f;
@@ -203,7 +203,7 @@ TEST(test_enemy_spawn_apply_writes_only_enemy_fields) {
     enemy_spawn_apply(&es);
 
     ASSERT_EQ_U32(before.world_seed, es.world_seed);
-    ASSERT_EQ_F(before.best_time_sec, es.best_time_sec);
+    ASSERT_MEM_EQ(before.best_times, es.best_times, sizeof before.best_times);
     ASSERT_EQ_F(before.session_time_sec, es.session_time_sec);
     ASSERT_EQ_F(before.campfire_fuel, es.campfire_fuel);
     ASSERT_MEM_EQ(&before.balance, &es.balance, sizeof es.balance);

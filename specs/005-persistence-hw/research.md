@@ -1,7 +1,7 @@
 # Research: M5 — Persistence & Hardware
 
 **Feature**: `specs/005-persistence-hw`
-**Date**: 2026-12-19
+**Updated**: 2026-12-21
 
 ## D1. Wire Format & Endianness of `save.bin`
 
@@ -23,11 +23,12 @@
   - 256-entry lookup table: faster for megabytes, unnecessary for 12 bytes.
   - zlib `crc32()`: pulls zlib into `src/core/`, violating Constitution II (host tests must have zero dependencies beyond clang + libc).
 
-## D3. Save File Path Discrepancy (`nightfire_wii` vs `nightfire-wii`)
+## D3. Save File Path Spelling (`nightfire_wii`)
 
 - **Decision**: Use `sd:/apps/nightfire_wii/save.bin` (underscore) in `PLATFORM_SAVE_PATH`.
-- **Rationale**: `.spec/prd.md` §6, `AGENTS.md` §6, `.agents/rules/wii-hardware.md` §6, and `Makefile` (`TARGET := nightfire_wii`) all specify `nightfire_wii`. `specs/005-persistence-hw/spec.md` uses `nightfire-wii` (hyphen). Matching the PRD, hardware rule, and build target keeps Homebrew Channel layout consistent.
-- **Deviation**: Documented in `specs/005-persistence-hw/plan.md`, `contracts/platform-interface.md`, and the lane report.
+- **Rationale**: `.spec/prd.md` §6, `AGENTS.md` §6, `.agents/rules/wii-hardware.md` §6, and `Makefile` (`TARGET := nightfire_wii`) all specify `nightfire_wii`. The original `spec.md` used `nightfire-wii` (hyphen); it has been corrected to the underscore spelling so spec, plan, contract, and implementation agree.
+- **Alternatives considered**:
+  - Keep hyphen in spec and document deviation only in plan: rejected; leaving the spec inconsistent creates recurring confusion. The spec was updated during this refresh.
 
 ## D4. Validation Order & Float Edge Cases
 
@@ -43,19 +44,19 @@
 - **Alternatives considered**:
   - Checking CRC before magic/version: would collapse single-byte magic/version corruption tests into `SAVE_ERR_BAD_CRC`, obscuring diagnostics.
 
-## D5. Elephant-Goldfish Isolation & Strict Lane Boundary
+## D5. Elephant-Goldfish Isolation
 
 - **Decision**: `src/core/save_codec.h` includes `elephant_state.h` only (never `goldfish_ctx.h`). The only persisted field is `ElephantState.best_time_sec`.
-- **Rationale**: Matches Constitution I and the hard lane rule that `GoldfishContext` must never be persisted. Frozen files (`balance_config.h`, `elephant_state.h`, `goldfish_ctx.h`, `sim.c`, `main.c`, `tests/test_main.c`, `Makefile`) are left untouched so parallel milestone lanes merge cleanly.
+- **Rationale**: Matches Constitution I and the hard rule that `GoldfishContext` must never be persisted. Session-scoped derived state remains in `GoldfishContext` and is never serialized.
 - **Alternatives considered**:
-  - Adding a `save_loaded` flag inside `ElephantState` or `GoldfishContext`: rejected (forbidden edits, and status is returned directly from functions).
+  - Adding a `save_loaded` flag inside `ElephantState` or `GoldfishContext`: rejected; status is returned directly from functions and no extra persistent state is needed.
 
-## D6. Host Test Registration Without Editing `tests/test_main.c` or `Makefile`
+## D6. Host Test Registration
 
-- **Decision**: Keep `void nf_suite_save_codec_run(void);` matching the repo's suite naming convention, and invoke it from a host-only `__attribute__((constructor))` helper inside `tests/test_save_codec.c` (guarded by `#if (defined(__clang__) || defined(__GNUC__)) && !defined(NF_DISABLE_SAVE_CODEC_AUTORUN)`).
-- **Rationale**: `Makefile` already compiles `$(wildcard tests/*.c)`, and `tests/test_main.c` is frozen for this lane. The constructor ensures `make test` actually executes every M5 test, includes them in `nf_tests_run`/`nf_tests_failed`/`nf_asserts_failed`, and returns non-zero on failure. Once lanes merge, `nf_suite_save_codec_run()` can be moved to `tests/test_main.c` with `-DNF_DISABLE_SAVE_CODEC_AUTORUN` or by removing the constructor.
+- **Decision**: `tests/test_save_codec.c` exposes `void nf_suite_save_codec_run(void);`, called directly from `tests/test_main.c`.
+- **Rationale**: The lane initially used a host-only `__attribute__((constructor))` hook to avoid touching `tests/test_main.c` while M5 developed in parallel. After the M5 merge/integration commit (`cc28138`), the constructor was removed and the suite is registered directly like every other milestone suite. Current host suite runs 124 tests total, including 16 M5 tests.
 - **Alternatives considered**:
-  - Skipping execution in `make test` and compiling a separate binary: rejected (violates "Verify before reporting: `env -u DEVKITPPC -u DEVKITPRO make test && make check-boundary`").
+  - Keep constructor hook: rejected after integration; direct registration is explicit, portable, and matches the rest of the harness.
 
 ## D7. Platform SD Adapter Strategy
 
@@ -66,5 +67,14 @@
 
 ## D8. Nunchuk Deadzone Verification
 
-- **Decision**: Keep `BalanceConfig.analog_deadzone = 0.15f` as the single source of truth (already implemented in `src/core/balance_config.h`, `src/core/elephant_state.c`, and applied in `src/core/sim.c`). Add host boundary tests covering rest, sub-threshold drift, exact threshold `0.15f`, just above threshold, negative drift, diagonal magnitude near `0.15f`, and proportional response. Document hardware tuning steps in `quickstart.md`.
-- **Rationale**: No edits to frozen core files needed; directly verifies FR-034 and FR-035.
+- **Decision**: Keep `BalanceConfig.analog_deadzone = 0.15f` as the single source of truth (implemented in `src/core/balance_config.h`, `src/core/elephant_state.c`, and applied in `src/core/sim.c`). Host boundary tests in `tests/test_save_codec.c` cover rest, sub-threshold drift, exact threshold `0.15f`, just above threshold, negative drift, diagonal magnitude near `0.15f`, and proportional response. Hardware tuning steps are documented in `quickstart.md`.
+- **Rationale**: Directly verifies FR-034 and FR-035 on host; real hardware sign-off remains a manual check on physical Wii + Nunchuk.
+
+## D9. Boot/Session Integration and Manual Hardware Sign-Off
+
+- **Decision**: `src/platform/main.c` calls `platform_save_init()` and `platform_save_load(&g_elephant)` once after `elephant_state_init`/`prop_scatter_apply`/`goldfish_ctx_init`, and calls `platform_save_save_if_best(&g_elephant, g_elephant.session_time_sec)` once when `campfire_fuel <= 0.0f` (guarded by `over_committed`). HUD display needs no M5 code change: `hud_snapshot_build_gc()` already formats `ElephantState.best_time_sec` as `Best: MM:SS` or `Best: --:--`.
+- **Rationale**: Matches PRD §2 step 6 (round ends when fuel <= 0) and FR-030/031/032. Keeps persistence off the 60 Hz hot path and avoids duplicate saves after session end.
+- **Hardware verification boundary**: Host tests and Dolphin virtual-SD checks are complete; real Wii checks (wiiload transfer/boot, real SD power-cycle save/reload, Nunchuk deadzone drift/feel, `aesnd` playback, and whether the earlier Dolphin `.bss`-store/GX regression reproduces on hardware) require a physical console and are documented as manual steps in `quickstart.md`.
+- **Alternatives considered**:
+  - Saving on `session_over` contact latch instead of fuel `<= 0`: rejected because PRD §2 defines the round as over when fuel reaches `0.0f`; the contact latch can occur later or never if fuel is restored.
+  - Saving every frame while fuel is 0: rejected; single `over_committed` latch prevents repeated SD writes.

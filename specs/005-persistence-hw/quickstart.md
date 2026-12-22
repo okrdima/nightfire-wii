@@ -1,7 +1,7 @@
 # Quickstart & Validation Guide: M5 — Persistence & Hardware
 
 **Feature**: `specs/005-persistence-hw`
-**Date**: 2026-12-19
+**Updated**: 2026-12-21
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ env -u DEVKITPPC -u DEVKITPRO make test && make check-boundary
 ```
 
 **Expected**:
-- All suites (M1 boundary smoke / EGM state / determinism, M2 fuel decay / campfire light / HUD format, M5 save codec & deadzone — 70 tests total) pass with 0 failures and 0 assertion failures.
+- All suites (M1–M4 + M5 save codec & deadzone — **124 tests total**, including 16 M5 tests) pass with 0 failures and 0 assertion failures.
 - `check-boundary: PASS (3/3 guards)` (no hardware headers in `src/core/`, no heap calls in `src/core/` or `src/platform/`, no nondeterministic calls in `src/core/`).
 - Completes in under 10 seconds (SC-021).
 
@@ -76,11 +76,40 @@ Covered behaviors (FR-029…FR-035):
    - Unplug the Nunchuk mid-session. **Expected**: player stops moving; no crash (handled by `platform_input.c`).
 3. If hardware drift exceeds `0.15f` on worn controllers, measure raw `(pos - center) / 128.0f` and tune `BalanceConfig.analog_deadzone` in a follow-up balance PR.
 
+### Optional input diagnostic overlay
+
+If movement appears unresponsive during hardware/Dolphin testing, build the diagnostic variant and read the on-screen WPAD overlay:
+
+```sh
+make debug
+# deploy build-debug/nightfire_wii_debug.dol
+```
+
+The overlay shows WPAD status, extension type, raw/centered Nunchuk stick values, normalized move vector, held buttons, and IR validity. It is platform-only and excluded from the shipping build.
+
+## V5. Real-Wii Hardware Sign-Off Checklist (Pending)
+
+Run on a physical Wii + Nunchuk after deploying `build/nightfire_wii.dol`:
+
+- [ ] `wiiload` transfer and boot reaches playable scene with no platform errors (V2).
+- [ ] Save file created on real SD, survives full power cycle, and reloads as `Best: MM:SS` (V3 / SC-017).
+- [ ] Worse/equal session does not overwrite record; corrupt/missing SD degrades gracefully (V3 / SC-018).
+- [ ] Nunchuk rest produces zero drift and slow intentional movement responds past `0.15f` (V4 / SC-020).
+- [ ] Confirm `aesnd` audio playback works on real hardware.
+- [ ] Check whether the earlier Dolphin `.bss`-store/GX regression reproduces on real hardware (see `PROGRESS.md`).
+
 ---
 
-## Post-Merge Verification Evidence (2026-12-19, master)
+## Verification Evidence
 
-- **Host suite:** `env -u DEVKITPPC -u DEVKITPRO make test` → **70 test(s) run, 0 failed, 0 assertion failure(s)** (M1 + M2 + 16 M5 tests: codec, corruption, commit rules, deadzone boundaries). `make check-boundary` → `PASS (3/3 guards)`.
+### Host re-check (2026-12-21, `master`)
+
+- `env -u DEVKITPPC -u DEVKITPRO make test` → **124 test(s) run, 0 failed, 0 assertion failure(s)** (all M1–M4 suites + 16 M5 tests).
+- `make check-boundary` → **PASS (3/3 guards)**.
+
+### Post-merge Dolphin evidence (2026-12-19, `master`)
+
+- **Host suite (at that time):** 70 test(s) run, 0 failed, 0 assertion failure(s) (M1 + M2 + 16 M5 tests). `make check-boundary` → `PASS (3/3 guards)`.
 - **Wii build:** `make clean && make all` → 0 warnings; `platform_save.c` links against `-lfat` already present in `Makefile` (no Makefile change needed).
 - **Dolphin persistence (virtual SD, `WiiSD.raw`):**
   - Save write: after the round ends (`0 / 100`), `sd:/apps/nightfire_wii/save.bin` is created (16 bytes: `4e465731 01000000 <f32 LE> <crc32 LE>`, CRC matches host `zlib.crc32(bytes[0..11])`).

@@ -46,6 +46,8 @@ void nf_suite_hud_format_run(void);
 void nf_suite_save_codec_run(void);
 void nf_suite_wood_gathering_run(void);
 void nf_suite_m4_shadows_audio_run(void);
+void nf_suite_m6_game_modes_flow_run(void);
+void nf_suite_m7_visual_identity_run(void);
 
 int main(void) {
     printf("nightfire host tests (no devkitPro required)\n");
@@ -59,6 +61,8 @@ int main(void) {
     nf_suite_save_codec_run();
     nf_suite_wood_gathering_run();
     nf_suite_m4_shadows_audio_run();
+    nf_suite_m6_game_modes_flow_run();
+    nf_suite_m7_visual_identity_run();
 
     printf("\n%d test(s) run, %d failed, %d assertion failure(s)\n",
            nf_tests_run, nf_tests_failed, nf_asserts_failed);

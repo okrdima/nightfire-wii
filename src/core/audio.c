@@ -2,6 +2,8 @@
  * research D7). Deterministic, hardware-free, no heap/globals/clock. */
 #include "audio.h"
 
+#include <stdbool.h>
+
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
 
@@ -108,23 +110,26 @@ void audio_update(const struct ElephantState *es,
     gc->audio.ambience_intensity = nf_clamp01(cfg->audio_ambience_intensity);
 
     const u32 prev_tier = gc->audio.proximity_tier;
-    const u32 tier = audio_proximity_tier(fuel, cfg);
+    const bool enemies_enabled = (cfg->enemy_count != 0u);
+    u32 tier = enemies_enabled ? audio_proximity_tier(fuel, cfg) : 0u;
     gc->audio.proximity_tier = tier;
     gc->audio.enemy_pressure = (f32)tier / (f32)AUDIO_PROXIMITY_TIERS;
 
     const u64 now = gc->telemetry.tick_index;
-    if (tier > prev_tier) {
-        (void)audio_emit_event(gc, (u32)AUDIO_CUE_ENEMY_HISS,
-                               1.0f - fire_t);
-        gc->audio.last_cue_tick = now;
-    }
-    if (tier > 0u) {
-        const u64 interval = nf_cue_interval_ticks(tier, cfg);
-        if (now >= gc->audio.last_cue_tick &&
-            now - gc->audio.last_cue_tick >= interval) {
+    if (enemies_enabled) {
+        if (tier > prev_tier) {
             (void)audio_emit_event(gc, (u32)AUDIO_CUE_ENEMY_HISS,
                                    1.0f - fire_t);
             gc->audio.last_cue_tick = now;
+        }
+        if (tier > 0u) {
+            const u64 interval = nf_cue_interval_ticks(tier, cfg);
+            if (now >= gc->audio.last_cue_tick &&
+                now - gc->audio.last_cue_tick >= interval) {
+                (void)audio_emit_event(gc, (u32)AUDIO_CUE_ENEMY_HISS,
+                                       1.0f - fire_t);
+                gc->audio.last_cue_tick = now;
+            }
         }
     }
     if (fuel <= cfg->fuel_min && !gc->audio.fire_out_emitted) {

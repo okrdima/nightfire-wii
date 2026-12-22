@@ -87,6 +87,13 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_U32(180u, cfg.audio_cue_interval_ticks);
     ASSERT_EQ_U32(60u, cfg.audio_cue_min_interval_ticks);
     ASSERT_EQ_F(0.35f, cfg.audio_ambience_intensity);
+    /* M6 control tunables. */
+    ASSERT_EQ_F(2.0f, cfg.dash_distance);
+    ASSERT_EQ_F(6.0f, cfg.dash_repel_radius);
+    ASSERT_EQ_F(3.0f, cfg.dash_repel_push);
+    ASSERT_EQ_U32(120u, cfg.dash_cooldown_ticks);
+    ASSERT_EQ_F(1.6f, cfg.swing_accel_threshold_g);
+    ASSERT_EQ_U32(18u, cfg.swing_debounce_ticks);
 }
 
 TEST(test_balance_config_validation_invariants) {
@@ -138,6 +145,13 @@ TEST(test_balance_config_validation_invariants) {
                 cfg.audio_cue_interval_ticks);
     ASSERT_TRUE(cfg.audio_ambience_intensity >= 0.0f &&
                 cfg.audio_ambience_intensity <= 1.0f);
+    /* M6 control tunable invariants. */
+    ASSERT_TRUE(cfg.dash_distance > 0.0f);
+    ASSERT_TRUE(cfg.dash_repel_radius >= 0.0f);
+    ASSERT_TRUE(cfg.dash_repel_push >= 0.0f);
+    ASSERT_TRUE(cfg.dash_cooldown_ticks > 0u);
+    ASSERT_TRUE(cfg.swing_accel_threshold_g > 0.0f);
+    ASSERT_TRUE(cfg.swing_debounce_ticks > 0u);
 }
 
 /* ---- ElephantState (data-model §3/§4) ------------------------------------ */
@@ -147,8 +161,11 @@ TEST(test_elephant_state_init_seed_zero) {
     memset(&es, 0xAA, sizeof es); /* garbage must be fully overwritten */
     elephant_state_init(&es, 0u);
     ASSERT_EQ_U32(0u, es.world_seed);
+    ASSERT_EQ_INT(GAME_MODE_SURVIVAL, (int)es.mode);
     ASSERT_EQ_F(0.0f, es.session_time_sec);
-    ASSERT_EQ_F(0.0f, es.best_time_sec);
+    ASSERT_EQ_F(0.0f, es.best_times[GAME_MODE_SURVIVAL]);
+    ASSERT_EQ_F(0.0f, es.best_times[GAME_MODE_CHILL]);
+    ASSERT_EQ_F(0.0f, es.best_times[GAME_MODE_HARDCORE]);
     ASSERT_EQ_F(100.0f, es.campfire_fuel);
     for (int i = 0; i < MAX_PROPS; i++) {
         ASSERT_EQ_F(0.0f, es.static_props[i].x);
@@ -180,10 +197,10 @@ TEST(test_elephant_state_seeds_valid_distinct_stable) {
 
 TEST(test_elephant_state_size_layout) {
     /* Exact layout pin: no padding surprises and no room for extra fields.
-     * M4: M3's 904 + 68-byte M4 BalanceConfig tunables + 16×16-byte Enemy
-     * (MAX_ENEMIES=16) + 4-byte enemy_count = 1232. */
-    ASSERT_EQ_INT(1232, (int)sizeof(ElephantState));
-    ASSERT_EQ_INT(188, (int)sizeof(BalanceConfig));
+     * M6: M4's 1232 + mode/best_times (+12) + BalanceConfig growth (+24)
+     * = 1268; BalanceConfig 188 + 24 = 212. */
+    ASSERT_EQ_INT(1268, (int)sizeof(ElephantState));
+    ASSERT_EQ_INT(212, (int)sizeof(BalanceConfig));
     ASSERT_EQ_INT(12, (int)sizeof(StaticProp));
     ASSERT_EQ_INT(16, (int)sizeof(Enemy));
     ASSERT_EQ_INT(16, (int)(sizeof(((ElephantState *)0)->enemies) /
@@ -229,7 +246,7 @@ TEST(test_goldfish_ctx_layout) {
      * M2 appended CampfireLight (8 bytes); M3 appended the transient carried
      * stack (20 bytes); M4 appends session_over (4 bytes) + AudioState
      * (32 bytes) + 16×AudioEvent (384 bytes) + head/seq (8 bytes) = 428. */
-    ASSERT_EQ_INT(28, (int)sizeof(SimInput));
+    ASSERT_EQ_INT(40, (int)sizeof(SimInput));
     ASSERT_EQ_INT(32, (int)sizeof(Spark));
     ASSERT_EQ_INT(24, (int)sizeof(FrameTelemetry));
     ASSERT_EQ_INT(24, (int)sizeof(PlayerTransform));
@@ -237,7 +254,9 @@ TEST(test_goldfish_ctx_layout) {
     ASSERT_EQ_INT(32, (int)sizeof(AudioState));
     ASSERT_EQ_INT(24, (int)sizeof(AudioEvent));
     ASSERT_EQ_INT(28, (int)sizeof(FlashlightCone));
-    ASSERT_EQ_INT(5576, (int)sizeof(GoldfishContext));
+    ASSERT_EQ_INT(20, (int)sizeof(GameFlowState));
+    ASSERT_EQ_INT(8, (int)sizeof(ControlsState));
+    ASSERT_EQ_INT(5992, (int)sizeof(GoldfishContext));
 }
 
 TEST(test_input_history_ring_wraps_at_32) {
@@ -529,7 +548,7 @@ TEST(test_scatter_apply_pure_and_idempotent) {
     elephant_state_init(&es, 0xCAFEBABEu);
     es.session_time_sec = 12.5f;
     es.campfire_fuel = 77.25f;
-    es.best_time_sec = 3.5f;
+    es.best_times[GAME_MODE_SURVIVAL] = 3.5f;
     for (int i = 0; i < 10; i++)
         elephant_state_tick(&es);
 
@@ -540,7 +559,8 @@ TEST(test_scatter_apply_pure_and_idempotent) {
                        sizeof es.static_props) != 0);
     /* ... and nothing else did */
     ASSERT_EQ_U32(before.world_seed, es.world_seed);
-    ASSERT_EQ_F(before.best_time_sec, es.best_time_sec);
+    ASSERT_EQ_F(before.best_times[GAME_MODE_SURVIVAL],
+                es.best_times[GAME_MODE_SURVIVAL]);
     ASSERT_EQ_F(before.session_time_sec, es.session_time_sec);
     ASSERT_EQ_F(before.campfire_fuel, es.campfire_fuel);
     ASSERT_MEM_EQ(&before.balance, &es.balance, sizeof es.balance);

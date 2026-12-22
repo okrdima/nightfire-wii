@@ -10,7 +10,9 @@
 
 #include "audio_events.h"
 #include "campfire_light.h"
+#include "controls.h"
 #include "core_types.h"
+#include "game_flow.h"
 #include "sim.h" /* SimInput boundary type */
 
 #define MAX_PARTICLES 128
@@ -59,6 +61,9 @@ typedef struct GoldfishContext {
     AudioEvent      audio_events[MAX_AUDIO_EVENTS]; /* core-emitted ring (FR-025)     */
     u32             audio_event_head;           /* ring write index                  */
     u32             audio_event_seq;            /* last assigned sequence (0 none)   */
+    /* M6: transient screen/menu flow and control cooldowns (never persisted). */
+    GameFlowState   flow;
+    ControlsState   controls;
 } GoldfishContext;
 
 /* Zero/initialize the whole context for a new session. After this call no

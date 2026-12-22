@@ -28,7 +28,7 @@ static void scripted_input(int tick, SimInput *in) {
     in->buttons_down = ((tick % 5) == 0) ? 0x0002u : 0u;
 }
 
-TEST(test_bit_identical_3600_tick_runs) {
+TEST(test_bit_identical_3600_tick_runs_with_game_over_freeze) {
     ElephantState ea, eb;
     GoldfishContext ga, gb;
     elephant_state_init(&ea, 0x12345678u);
@@ -45,11 +45,30 @@ TEST(test_bit_identical_3600_tick_runs) {
 
     ASSERT_MEM_EQ(&ea, &eb, sizeof ea);
     ASSERT_MEM_EQ(&ga, &gb, sizeof ga);
-    ASSERT_EQ_U32(3600u, (u32)ga.telemetry.tick_index);
-    ASSERT_NEAR(60.0f, ea.session_time_sec, 0.05f); /* 3600 × 1/60 */
-    /* M2: with the default config the fire is extinguished by tick ~2,780,
-     * well inside 60 s (FR-008/009). */
+    /* M6: the round ends when fuel reaches zero (~tick 2,780) and freezes;
+     * both runs stay bit-identical through the freeze. */
+    ASSERT_EQ_U32((u32)GAME_SCREEN_GAME_OVER, ga.flow.screen);
     ASSERT_EQ_F(0.0f, ea.campfire_fuel);
+    ASSERT_TRUE(ga.telemetry.tick_index > 0u);
+    ASSERT_TRUE(ga.telemetry.tick_index < 3600u);
+    ASSERT_NEAR((f32)ga.telemetry.tick_index * SIM_DT_SEC,
+                ea.session_time_sec, 1e-3f);
+    ASSERT_TRUE(ea.best_times[GAME_MODE_SURVIVAL] > 0.0f);
+}
+
+TEST(test_elephant_tick_3600_seconds_and_determinism) {
+    /* Direct elephant_state_tick coverage preserves the 60 s fuel budget
+     * after M6's game-over freeze stops sim_tick earlier. */
+    ElephantState a, b;
+    elephant_state_init(&a, 0x12345678u);
+    elephant_state_init(&b, 0x12345678u);
+    for (int tick = 0; tick < 3600; tick++) {
+        elephant_state_tick(&a);
+        elephant_state_tick(&b);
+    }
+    ASSERT_MEM_EQ(&a, &b, sizeof a);
+    ASSERT_NEAR(60.0f, a.session_time_sec, 0.01f);
+    ASSERT_EQ_F(0.0f, a.campfire_fuel);
 }
 
 TEST(test_distinct_seeds_diverge_but_stay_stable) {
@@ -224,7 +243,8 @@ TEST(test_scatter_seed_edge_cases_non_degenerate) {
 
 void nf_suite_determinism_run(void) {
     printf("\n[suite] determinism\n");
-    RUN_TEST(test_bit_identical_3600_tick_runs);
+    RUN_TEST(test_bit_identical_3600_tick_runs_with_game_over_freeze);
+    RUN_TEST(test_elephant_tick_3600_seconds_and_determinism);
     RUN_TEST(test_distinct_seeds_diverge_but_stay_stable);
     RUN_TEST(test_deadzone_blocks_small_input);
     RUN_TEST(test_full_speed_move_is_normalized_and_stepped);

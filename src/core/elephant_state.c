@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "enemy.h"
+#include "game_mode.h"
 
 BalanceConfig balance_config_default(void) {
     BalanceConfig cfg;
@@ -57,15 +58,22 @@ BalanceConfig balance_config_default(void) {
     cfg.audio_cue_interval_ticks = 180u;
     cfg.audio_cue_min_interval_ticks = 60u;
     cfg.audio_ambience_intensity = 0.35f;
+    /* M6 control tunables (research D6/D7). */
+    cfg.dash_distance = 2.0f;
+    cfg.dash_repel_radius = 6.0f;
+    cfg.dash_repel_push = 3.0f;
+    cfg.dash_cooldown_ticks = 120u;
+    cfg.swing_accel_threshold_g = 1.6f;
+    cfg.swing_debounce_ticks = 18u;
     return cfg;
 }
 
 void elephant_state_init(ElephantState *es, u32 world_seed) {
-    memset(es, 0, sizeof *es); /* zeroes props and padding deterministically */
+    memset(es, 0, sizeof *es); /* zeroes props, records, and padding */
     es->world_seed = world_seed;
-    es->best_time_sec = 0.0f;
+    es->mode = GAME_MODE_SURVIVAL;
+    es->balance = balance_config_for_mode(GAME_MODE_SURVIVAL);
     es->session_time_sec = 0.0f;
-    es->balance = balance_config_default();
     es->campfire_fuel = es->balance.fuel_start;
     /* M4 FR-022: deterministic seeded enemy spawn outside the init light
      * radius. enemy_spawn_apply writes only enemies[] / enemy_count. */
@@ -90,4 +98,16 @@ void elephant_state_tick(ElephantState *es) {
         fuel = cfg->fuel_max;
     es->campfire_fuel = fuel;
     es->session_time_sec += SIM_DT_SEC;
+}
+
+f32 elephant_best_time_for_mode(const ElephantState *es, GameMode mode) {
+    if (es == NULL || (u32)mode >= (u32)GAME_MODE_COUNT)
+        return 0.0f;
+    return es->best_times[(u32)mode];
+}
+
+f32 elephant_best_time(const ElephantState *es) {
+    if (es == NULL)
+        return 0.0f;
+    return elephant_best_time_for_mode(es, es->mode);
 }

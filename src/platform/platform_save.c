@@ -1,4 +1,4 @@
-/* platform_save.c — thin Wii libfat adapter for save.bin (M5).
+/* platform_save.c — thin Wii libfat adapter for save.bin (M5 v1, M6 v2).
  *
  * Strictly delegates serialization and validation to src/core/save_codec.c.
  * Zero heap allocation, no log spam, graceful RAM-only fallback on SD failure.
@@ -55,7 +55,7 @@ SaveStatus platform_save_load(ElephantState *es) {
     return save_decode_into_elephant(es, buf, nread);
 }
 
-SaveStatus platform_save_save_if_best(ElephantState *es, f32 candidate_sec) {
+SaveStatus platform_save_write(const ElephantState *es) {
     u8 buf[SAVE_BIN_SIZE];
     SaveStatus status;
     FILE *fp;
@@ -63,8 +63,6 @@ SaveStatus platform_save_save_if_best(ElephantState *es, f32 candidate_sec) {
 
     if (es == NULL)
         return SAVE_ERR_NULL_ARG;
-    if (!save_commit_best(es, candidate_sec))
-        return SAVE_ERR_NOT_BETTER;
 
     status = save_encode_from_elephant(es, buf);
     if (status != SAVE_OK)
@@ -96,4 +94,12 @@ SaveStatus platform_save_save_if_best(ElephantState *es, f32 candidate_sec) {
         return SAVE_ERR_IO;
 
     return SAVE_OK;
+}
+
+SaveStatus platform_save_save_if_best(ElephantState *es, f32 candidate_sec) {
+    if (es == NULL)
+        return SAVE_ERR_NULL_ARG;
+    if (!save_commit_best(es, es->mode, candidate_sec))
+        return SAVE_ERR_NOT_BETTER;
+    return platform_save_write(es);
 }

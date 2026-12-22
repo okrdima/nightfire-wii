@@ -4,7 +4,9 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Updated**: 2026-12-21
+
+**Status**: Implemented (host + Dolphin verified; real-Wii hardware sign-off pending)
 
 **Input**: User description: "Milestone 5 Persistence & Hardware: save.bin best-time persistence with CRC validation, wiiload deployment workflow, and nunchuk deadzone tuning to 0.15 on real hardware"
 
@@ -14,16 +16,19 @@
 
 As a player, I want my best survival time saved to the SD card and shown at launch, so that progress survives power-off and I have a personal-best target.
 
-**Why this priority**: Persistence is the only long-lived player data in the game and the payoff of the whole loop (best time is the score). Constitution Principle I: `best_time_sec` lives in `ElephantState` and is written only through deterministic functions; Principle VI-adjacent graceful degradation keeps the game playable without an SD card.
+**Why this priority**: Persistence is the only long-lived player data in the game and the payoff of the whole loop (best time is the score). Constitution Principle I: `best_time_sec` lives in `ElephantState` and is written only through deterministic functions; graceful degradation keeps the game playable without an SD card.
 
-**Independent Test**: A host test runs the serialize/validate/parse functions on byte buffers (no SD hardware): write a save, corrupt each field, load, and assert validation outcomes; a hardware check on Wii/Dolphin writes and reloads `sd:/apps/nightfire-wii/save.bin`.
+**Independent Test**: A host test runs the serialize/validate/parse functions on byte buffers (no SD hardware): write a save, corrupt each field, load, and assert validation outcomes; a hardware check on Wii/Dolphin writes and reloads `sd:/apps/nightfire_wii/save.bin`.
 
 **Acceptance Scenarios**:
 
-1. **Given** a session that ends with a new best time, **when** the save routine runs, **then** a 16-byte file is written: magic `"NFW1"`, uint32 version, float `best_time_sec`, uint32 CRC32, at `sd:/apps/nightfire-wii/save.bin`.
+1. **Given** a session that ends with a new best time, **when** the save routine runs, **then** a 16-byte file is written: magic `"NFW1"`, uint32 version, float `best_time_sec`, uint32 CRC32, at `sd:/apps/nightfire_wii/save.bin`.
 2. **Given** a valid save file, **when** the game boots, **then** magic, version, and CRC32 are validated and `best_time_sec` is restored into `ElephantState`; the HUD shows `Best: MM:SS`.
-3. **Given** a corrupt or missing save (bad magic, bad version, CRC mismatch, no SD), **when** the game boots, **then** it degrades gracefully: RAM-only best time for the session, no crash, no repeated error spam.
-4. **Given** a session that ends worse than the record, **when** the save routine runs, **then** the existing record is not overwritten.
+3. **Given** a corrupt or missing save (bad magic, bad version, CRC mismatch, truncated/oversized file, no SD), **when** the game boots, **then** it degrades gracefully: RAM-only best time for the session, no crash, no repeated error spam; the HUD shows `Best: --:--` when no valid record exists.
+4. **Given** a session that ends equal to or worse than the record, **when** the save routine runs, **then** the existing record is not overwritten.
+5. **Given** a session that ends with a strictly better time while SD is unavailable or write-protected, **when** the save routine runs, **then** the in-session `Best: MM:SS` HUD value still updates from RAM and the game ends normally.
+
+---
 
 ### User Story 2 - wiiload deployment workflow (Priority: P2)
 
@@ -36,8 +41,10 @@ As a developer, I want a one-command build-deploy-test loop via `wiiload`, so th
 **Acceptance Scenarios**:
 
 1. **Given** devkitPro installed, **when** the build command runs, **then** a bootable `.dol`/ELF is produced and `wiiload` transfers it to the Wii (or Dolphin's loader path).
-2. **Given** a deployed build, **when** it boots, **then** it reaches the title screen with no platform errors in the log.
+2. **Given** a deployed build, **when** it boots, **then** it reaches the playable scene with no platform errors in the log.
 3. **Given** the workflow document, **when** a new developer follows it, **then** they reach a running game without undocumented steps.
+
+---
 
 ### User Story 3 - Nunchuk deadzone tuning on hardware (Priority: P3)
 
@@ -68,16 +75,16 @@ As a player, I want the nunchuk analog stick to feel precise on real Wii hardwar
 ### Functional Requirements
 
 - **FR-029**: The core MUST define the 16-byte save format — magic `"NFW1"`, uint32 version, float `best_time_sec`, uint32 CRC32 — and pure serialize/validate/parse functions operating on byte buffers, host-testable with native clang.
-- **FR-030**: The platform layer MUST write the save to `sd:/apps/nightfire-wii/save.bin` only when the session ends with a strictly better time than the stored record, creating parent directories as needed.
+- **FR-030**: The platform layer MUST write the save to `sd:/apps/nightfire_wii/save.bin` only when the session ends with a strictly better time than the stored record, creating parent directories as needed.
 - **FR-031**: At boot, the core MUST load the save via magic, version, and CRC32 validation; on any failure it MUST degrade gracefully to RAM-only records for the session without crashing.
-- **FR-032**: The HUD MUST display the loaded best time in `Best: MM:SS` format, and a new best MUST update both `ElephantState.best_time_sec` and the save file.
+- **FR-032**: The HUD MUST display the loaded best time in `Best: MM:SS` format (`Best: --:--` when no record exists), and a new best MUST update both `ElephantState.best_time_sec` and the save file.
 - **FR-033**: A documented deployment workflow MUST exist: devkitPro build producing a bootable `.dol`/ELF, `wiiload` transfer to Wii or Dolphin loader, and boot verification steps.
 - **FR-034**: The nunchuk deadzone MUST be `0.15f`, stored in `BalanceConfig`, applied by pure core-side math, and verified on hardware to suppress rest drift while preserving intentional input.
 - **FR-035**: The M5 host test suite MUST cover save round-trip, each corruption case (magic, version, CRC, missing file), non-overwrite of equal/worse records, and deadzone boundary behavior, all passing.
 
 ## Key Entities
 
-- **save.bin**: 16-byte persistent record at `sd:/apps/nightfire-wii/save.bin`; the only file the game writes.
+- **save.bin**: 16-byte persistent record at `sd:/apps/nightfire_wii/save.bin`; the only file the game writes.
 - **best_time_sec**: Long-lived record in `ElephantState`; the persisted score, displayed as `Best: MM:SS`.
 - **save record format**: Magic `"NFW1"` + uint32 version + float best time + uint32 CRC32; the validation contract.
 - **BalanceConfig.deadzone**: The 0.15 analog threshold; single source of truth for input filtering.
@@ -85,8 +92,10 @@ As a player, I want the nunchuk analog stick to feel precise on real Wii hardwar
 
 ## Success Criteria *(mandatory)*
 
+### Measurable Outcomes
+
 - **SC-017**: A best time set in one session is visible as `Best: MM:SS` after a full power cycle, verified on Wii or Dolphin.
-- **SC-018**: Every corrupt-save variant (bad magic, bad version, CRC mismatch, truncated file, missing SD) boots to a playable state with no crash and no error spam.
+- **SC-018**: Every corrupt-save variant (bad magic, bad version, CRC mismatch, truncated/oversized file, missing SD) boots to a playable state with no crash and no error spam.
 - **SC-019**: A new developer follows the documented workflow and reaches a running game on hardware without undocumented steps.
 - **SC-020**: On Wii hardware, nunchuk rest produces zero applied input, and slow intentional movement is preserved with the 0.15 deadzone.
 - **SC-021**: The M5 host test suite runs green in under 10 seconds and covers every FR-029…FR-035 behavior with at least one assertion each.
@@ -94,8 +103,10 @@ As a player, I want the nunchuk analog stick to feel precise on real Wii hardwar
 ## Assumptions
 
 - The save file is the only persistent write; settings and options do not persist in M5 scope.
+- The save path uses `nightfire_wii` (underscore) to match the PRD, hardware rules, and build target; the earlier hyphenated spelling in this spec was a documentation typo corrected during planning.
 - CRC32 is computed over the magic+version+payload bytes; exact byte layout is pinned by the plan.
 - `wiiload` and devkitPro are assumed installed per the project setup; the workflow documents usage, not installation.
 - Deadzone tuning is measured on real Wii hardware; Dolphin provides a secondary check.
-- Session-end timing (when best time is committed) is defined in the plan.
-- This spec conforms to Constitution v1.0.0: EGM separation (Principle I), host-testable core (II), deterministic 60 Hz sim (III), hardware I/O isolation (IV), and milestone-scoped delivery (V).
+- Session-end timing (when best time is committed) is defined in the plan: the round ends when campfire fuel reaches `0.0f`, and the save is attempted once at that point.
+- Real-Wii hardware sign-off (wiiload, SD persistence, deadzone feel) is a manual step and may remain pending while host and Dolphin verification are green.
+- This spec conforms to Constitution v1.0.1: EGM separation (Principle I), host-testable core (II), deterministic 60 Hz sim (III), hardware I/O isolation (IV), and milestone-scoped delivery (V).

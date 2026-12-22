@@ -93,6 +93,29 @@ void hud_format_carried(u32 carried, u32 limit, char *out, u32 cap) {
     copy_out(out, cap, tmp, len);
 }
 
+void hud_format_record(f32 seconds, char *out, u32 cap) {
+    if (seconds <= 0.0f) {
+        static const char placeholder[] = "--:--";
+        copy_out(out, cap, placeholder, (u32)(sizeof placeholder - 1u));
+        return;
+    }
+    hud_format_time(seconds, out, cap);
+}
+
+void hud_format_best(f32 best_time_sec, char *out, u32 cap) {
+    static const char prefix[] = "Best: ";
+    char tmp[HUD_TMP_CAP];
+    char time_buf[HUD_TEXT_TIME];
+    u32 len = 0u;
+
+    for (u32 i = 0u; prefix[i] != '\0'; i++)
+        tmp[len++] = prefix[i];
+    hud_format_record(best_time_sec, time_buf, HUD_TEXT_TIME);
+    for (u32 i = 0u; time_buf[i] != '\0'; i++)
+        tmp[len++] = time_buf[i];
+    copy_out(out, cap, tmp, len);
+}
+
 void hud_snapshot_build(const ElephantState *es, HudSnapshot *out) {
     if (es == NULL || out == NULL)
         return;
@@ -101,24 +124,7 @@ void hud_snapshot_build(const ElephantState *es, HudSnapshot *out) {
     hud_format_time(es->session_time_sec, out->timer_text, HUD_TEXT_TIME);
     hud_format_carried(0u, es->balance.carry_limit, out->carried_text,
                        HUD_TEXT_CARRIED);
-
-    if (es->best_time_sec <= 0.0f) {
-        static const char placeholder[] = "Best: --:--";
-        copy_out(out->best_text, HUD_TEXT_BEST, placeholder,
-                 (u32)(sizeof placeholder - 1u));
-    } else {
-        static const char prefix[] = "Best: ";
-        char tmp[HUD_TMP_CAP];
-        char time_buf[HUD_TEXT_TIME];
-        u32 len = 0u;
-
-        for (u32 i = 0u; prefix[i] != '\0'; i++)
-            tmp[len++] = prefix[i];
-        hud_format_time(es->best_time_sec, time_buf, HUD_TEXT_TIME);
-        for (u32 i = 0u; time_buf[i] != '\0'; i++)
-            tmp[len++] = time_buf[i];
-        copy_out(out->best_text, HUD_TEXT_BEST, tmp, len);
-    }
+    hud_format_best(elephant_best_time(es), out->best_text, HUD_TEXT_BEST);
 }
 
 void hud_snapshot_build_gc(const ElephantState *es, const GoldfishContext *gc,

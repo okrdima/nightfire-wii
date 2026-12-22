@@ -6,8 +6,9 @@
 
 **Tests**: Explicitly requested by FR-035 and SC-021; included in User Story 1 and User Story 3 phases.
 
-**Frozen files (DO NOT EDIT on `feat/m5-save-codec`)**:
-`src/core/balance_config.h`, `src/core/elephant_state.h`, `src/core/goldfish_ctx.h`, `src/core/sim.c`, `src/platform/main.c`, `tests/test_main.c`, `Makefile`.
+> **Status note (2026-12-21):** The M5 lane tasks T001–T012 were completed and merged into `master` (including `main.c` integration and direct `tests/test_main.c` registration). The former "frozen files" restriction applied only during parallel-lane development and is no longer in effect. Remaining work is manual real-Wii hardware sign-off documented in `quickstart.md` V5.
+
+**Original lane constraint (historical)**: `feat/m5-save-codec` avoided edits to `src/core/balance_config.h`, `src/core/elephant_state.h`, `src/core/goldfish_ctx.h`, `src/core/sim.c`, `src/platform/main.c`, `tests/test_main.c`, `Makefile`.
 
 ## Format: `[ID] [P?] [Story] Description`
 

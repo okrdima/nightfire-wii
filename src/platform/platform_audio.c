@@ -159,11 +159,19 @@ void platform_audio_update(const GoldfishContext *gc) {
     if (!g_audio_ok || gc == NULL)
         return;
 
-    const u16 fire_vol = nf_volume_from_intensity(gc->audio.fire_intensity);
-    AESND_SetVoiceVolume(g_fire_voice, fire_vol, fire_vol);
-    const u16 amb_vol =
-        nf_volume_from_intensity(gc->audio.ambience_intensity);
-    AESND_SetVoiceVolume(g_amb_voice, amb_vol, amb_vol);
+    /* M6: mute looping beds outside PLAYING (mode select/pause/game over).
+     * Core emits no new cues while frozen, but the game-over FIRE_OUT event
+     * emitted on the transition tick is still drained below and played. */
+    if (gc->flow.screen != (u32)GAME_SCREEN_PLAYING) {
+        AESND_SetVoiceVolume(g_fire_voice, 0u, 0u);
+        AESND_SetVoiceVolume(g_amb_voice, 0u, 0u);
+    } else {
+        const u16 fire_vol = nf_volume_from_intensity(gc->audio.fire_intensity);
+        AESND_SetVoiceVolume(g_fire_voice, fire_vol, fire_vol);
+        const u16 amb_vol =
+            nf_volume_from_intensity(gc->audio.ambience_intensity);
+        AESND_SetVoiceVolume(g_amb_voice, amb_vol, amb_vol);
+    }
 
     /* New session reset: core sequence counter restarted below our cursor. */
     if (gc->audio_event_seq < g_last_seq)

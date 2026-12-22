@@ -23,6 +23,7 @@ typedef struct SimInput {
     bool aim_valid;
     f32  aim_screen_x, aim_screen_y;
     u32  buttons_held, buttons_down;
+    f32  accel_x, accel_y, accel_z; /* M6: Wiimote gforce, g units      */
 } SimInput;
 
 /* M1 aim basis (data-model §8): bounded IR screen coords are pixels with the
@@ -35,17 +36,22 @@ typedef struct SimInput {
 #define AIM_SCREEN_HALF_H   384.0f
 #define AIM_REACH_FRACTION  0.5f
 
-/* SimInput button bit for the context-sensitive gather/stoke action
- * (PRD §3: A button). Mirrors WPAD_BUTTON_A = 0x0008 without pulling
- * wiiuse into core; platform copies the raw WPAD mask verbatim. */
-#define SIM_BUTTON_INTERACT 0x0008u
+/* Core button masks mirror raw WPAD bits (M6 research D3); platform copies
+ * the raw WPAD mask verbatim. */
+#define SIM_BUTTON_INTERACT 0x0008u                    /* A                 */
+#define SIM_BUTTON_DASH     (0x0004u | 0x00010000u)    /* B or Nunchuk Z    */
+#define SIM_BUTTON_PAUSE    (0x1000u | 0x0080u)        /* + or Home         */
+#define SIM_BUTTON_UP       0x0800u                    /* D-pad Up          */
+#define SIM_BUTTON_DOWN     0x0400u                    /* D-pad Down        */
+#define SIM_BUTTON_LEFT     0x0100u                    /* D-pad Left        */
+#define SIM_BUTTON_RIGHT    0x0200u                    /* D-pad Right       */
 
 /* Advance the simulation by exactly one 1/60 s tick. Fixed internal order
- * (M4 research D11): elephant tick → derived campfire light → input ring push
- * → player movement/aim → spark update → gather/stoke action → derived light
- * refresh → flashlight cone + enemy update → audio update → visible set
- * (player id 0 + alive enemy ids) → telemetry. Pure: depends only on the two
- * states + input. */
+ * (M6 data-model §9): flow gate → elephant tick → derived campfire light →
+ * input ring push → player movement/aim → controls (dash/swing) → spark
+ * update → gather/stoke action → derived light refresh → flashlight cone +
+ * enemy update → audio update → visible set → telemetry → game-over check.
+ * Pure: depends only on the two states + input. */
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input);
 
