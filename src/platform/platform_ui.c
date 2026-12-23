@@ -221,7 +221,7 @@ void platform_ui_compass(int cx, int cy, int size, VisualCompass compass)
     right_y = base_y - perp_z * (f32)size * 0.5f;
 
     ensure_bound(PLATFORM_TEX_WHITE);
-    GX_Begin(GX_TRIS, GX_VTXFMT0, 3u);
+    GX_Begin(GX_TRIANGLES, GX_VTXFMT0, 3u);
     GX_Position3f32(tip_x, tip_y, 0.0f);
     GX_Color1u32(color);
     GX_TexCoord2f32(0.0f, 0.0f);

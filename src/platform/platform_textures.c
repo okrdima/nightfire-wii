@@ -43,20 +43,39 @@ static void tex_desc_fill(GRRLIB_texImg *t, u32 w, u32 h, const void *data)
     t->data = (void *)data;
 }
 
+/* GX_TF_RGBA8 stores 4x4 tiles of 64 bytes each; non-multiple-of-four
+ * dimensions (the 1x1 white texel) are padded up to a full tile. */
+static bool tex_bytes_ok(u32 w, u32 h, u32 bytes)
+{
+    const u32 tiles = ((w + 3u) / 4u) * ((h + 3u) / 4u);
+    return tiles * 64u == bytes;
+}
+
 bool platform_textures_init(void)
 {
     /* Expected byte counts: RGBA8, GX-tiled, power-of-two sizes. */
-    if (PLATFORM_TEX_WHITE_W * PLATFORM_TEX_WHITE_H * 4u != platform_tex_white_BYTES ||
-        PLATFORM_TEX_GROUND_W * PLATFORM_TEX_GROUND_H * 4u != platform_tex_ground_BYTES ||
-        PLATFORM_TEX_GROUND_ALT_W * PLATFORM_TEX_GROUND_ALT_H * 4u != platform_tex_ground_alt_BYTES ||
-        PLATFORM_TEX_WOOD_W * PLATFORM_TEX_WOOD_H * 4u != platform_tex_wood_BYTES ||
-        PLATFORM_TEX_WOOD_DARK_W * PLATFORM_TEX_WOOD_DARK_H * 4u != platform_tex_wood_dark_BYTES ||
-        PLATFORM_TEX_STONE_W * PLATFORM_TEX_STONE_H * 4u != platform_tex_stone_BYTES ||
-        PLATFORM_TEX_CLOTH_W * PLATFORM_TEX_CLOTH_H * 4u != platform_tex_cloth_BYTES ||
-        PLATFORM_TEX_ENEMY_W * PLATFORM_TEX_ENEMY_H * 4u != platform_tex_enemy_BYTES ||
-        PLATFORM_TEX_GLOW_W * PLATFORM_TEX_GLOW_H * 4u != platform_tex_glow_BYTES ||
-        PLATFORM_TEX_VIGNETTE_W * PLATFORM_TEX_VIGNETTE_H * 4u != platform_tex_vignette_BYTES ||
-        PLATFORM_TEX_FONT_W * PLATFORM_TEX_FONT_H * 4u != platform_tex_font_BYTES) {
+    if (!tex_bytes_ok(PLATFORM_TEX_WHITE_W, PLATFORM_TEX_WHITE_H,
+                      platform_tex_white_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_GROUND_W, PLATFORM_TEX_GROUND_H,
+                      platform_tex_ground_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_GROUND_ALT_W, PLATFORM_TEX_GROUND_ALT_H,
+                      platform_tex_ground_alt_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_WOOD_W, PLATFORM_TEX_WOOD_H,
+                      platform_tex_wood_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_WOOD_DARK_W, PLATFORM_TEX_WOOD_DARK_H,
+                      platform_tex_wood_dark_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_STONE_W, PLATFORM_TEX_STONE_H,
+                      platform_tex_stone_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_CLOTH_W, PLATFORM_TEX_CLOTH_H,
+                      platform_tex_cloth_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_ENEMY_W, PLATFORM_TEX_ENEMY_H,
+                      platform_tex_enemy_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_GLOW_W, PLATFORM_TEX_GLOW_H,
+                      platform_tex_glow_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_VIGNETTE_W, PLATFORM_TEX_VIGNETTE_H,
+                      platform_tex_vignette_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_FONT_W, PLATFORM_TEX_FONT_H,
+                      platform_tex_font_BYTES)) {
         return false;
     }
 

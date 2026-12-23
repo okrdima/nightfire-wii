@@ -210,8 +210,9 @@ static void make_glow(u8 *rgba) {
             const int dx = x * 2 - 31;
             const int dy = y * 2 - 31;
             const u32 d2 = (u32)(dx * dx + dy * dy);
-            /* max d2 = 31^2 * 2 = 1922 */
-            const u32 max_d2 = 31u * 31u * 2u;
+            /* Radial falloff reaches zero at the inscribed circle
+             * (edge midpoints), so the quad boundary never shows. */
+            const u32 max_d2 = 31u * 31u;
             int a;
             if (d2 >= max_d2) {
                 a = 0;

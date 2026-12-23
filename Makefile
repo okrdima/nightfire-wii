@@ -154,10 +154,10 @@ textures: $(TEX_GEN)
 	@mv $(TEX_HEADER).tmp $(TEX_HEADER)
 	@echo "regenerated $(TEX_HEADER)"
 
-$(TEX_GEN): tools/bake_textures.c src/core/pixel_font.h
+$(TEX_GEN): tools/bake_textures.c src/core/pixel_font.h src/core/pixel_font.c
 	@mkdir -p build
 	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off \
-		-Isrc/core -o $(TEX_GEN) tools/bake_textures.c -lm
+		-Isrc/core -o $(TEX_GEN) tools/bake_textures.c src/core/pixel_font.c -lm
 
 # --- Static boundary guards (research D2) -------------------------------------
 # Each guard prints its rule name; a violation lists file:line and fails.

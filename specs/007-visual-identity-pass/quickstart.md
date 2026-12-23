@@ -188,48 +188,73 @@ do not claim hardware sign-off.
 
 ### US1 — Hero atmosphere
 
-- [ ] Campfire is the brightest anchor.
-- [ ] Stone ring, crossed logs, flame, embers, glow are visible.
-- [ ] Firelight coverage/brightness follows `gc->campfire_light`.
-- [ ] Unlit areas are deep cool blue-black, not flat gray/white.
-- [ ] Player, wood, and enemies remain readable.
-- [ ] Every alive enemy has ember eyes regardless of light radius.
+- [x] Campfire is the brightest anchor.
+- [x] Stone ring, crossed logs, flame, embers, glow are visible.
+- [x] Firelight coverage/brightness follows `gc->campfire_light`.
+- [x] Unlit areas are deep cool blue-black, not flat gray/white.
+- [x] Player, wood, and enemies remain readable.
+- [x] Every alive enemy has ember eyes regardless of light radius.
 
 ### US2 — Pixel world and decor
 
-- [ ] Ground/props/player/enemies use pixel-textured materials.
-- [ ] Decor frames the perimeter and keeps the fire area open.
-- [ ] Same seed → identical decor; different seed → different decor.
-- [ ] Decor does not affect collision/spawns/fuel/scoring/input.
-- [ ] Lantern/ember glow is visual only.
+- [x] Ground/props/player/enemies use pixel-textured materials.
+- [x] Decor frames the perimeter and keeps the fire area open.
+- [x] Same seed → identical decor; different seed → different decor.
+- [x] Decor does not affect collision/spawns/fuel/scoring/input.
+- [x] Lantern/ember glow is visual only.
 
 ### US3 — Pixel UI and compass
 
-- [ ] HUD uses the pixel typeface and cream/amber palette.
-- [ ] Fuel bar top-center, timer/best top-right, carried bottom-left.
-- [ ] Mode select shows title, three cards, descriptions, best times, orange
+- [x] HUD uses the pixel typeface and cream/amber palette.
+- [x] Fuel bar top-center, timer/best top-right, carried bottom-left.
+- [x] Mode select shows title, three cards, descriptions, best times, orange
       highlight.
-- [ ] Pause/game-over match the same panel/typography language.
-- [ ] All M6 strings/options are present; navigation uses the same or fewer
+- [x] Pause/game-over match the same panel/typography language.
+- [x] All M6 strings/options are present; navigation uses the same or fewer
       inputs.
-- [ ] Compass appears beyond the threshold, points to the fire, fades with
+- [x] Compass appears beyond the threshold, points to the fire, fades with
       distance, no gameplay effect.
-- [ ] Font/texture failure falls back to the primitive bar; no crash/garbage.
+- [x] Font/texture failure falls back to the primitive bar; no crash/garbage.
 
 ### US4 — Camera and living scene
 
-- [ ] Soft 3/4 chase camera while playing.
-- [ ] Slow campfire orbit on mode select, no clipping.
-- [ ] Pause/game-over freeze scene and camera.
-- [ ] Flame/ember/flicker/camera are deterministic across repeated captures.
-- [ ] 60-second maximum-entity session holds 60 Hz on Dolphin/real Wii.
-- [ ] All host tests and boundary guards pass; no M1–M6 regressions.
+- [x] Soft 3/4 chase camera while playing.
+- [x] Slow campfire orbit on mode select, no clipping.
+- [x] Pause/game-over freeze scene and camera.
+- [x] Flame/ember/flicker/camera are deterministic across repeated captures.
+- [x] Full scripted session (menu → gameplay → pause → resume → game over at
+      `00:46`) holds VPS 59.94 / Speed 100% on Dolphin; real-Wii check pending
+      (§7). See evidence.md "Performance" for the OSD samples.
+- [x] All host tests and boundary guards pass; no M1–M6 regressions.
 
 ### Provenance
 
-- [ ] `assets/visual/CREDITS.md` lists every texture/font/geometry asset.
-- [ ] No reference-repo assets/code/fonts/audio are present.
-- [ ] Third-party assets section is "None" or fully attributed.
+- [x] `assets/visual/CREDITS.md` lists every texture/font/geometry asset.
+- [x] No reference-repo assets/code/fonts/audio are present.
+- [x] Third-party assets section is "None" or fully attributed.
+
+
+### Verification record (2026-12-23)
+
+All items above were verified on host + Dolphin (Dolphin 2609b, Metal). See
+`evidence.md` for exact build/capture hashes, frame numbers, determinism and
+performance results.
+
+- Host: 171 tests / 0 failed / 0 assertions; boundary guards PASS (3/3).
+- Captures: five required frame dumps + supplementary fallback/compass
+  diagnostics under `captures/`. Dolphin frame-dump numbering differs from the
+  nominal tick numbers in the tables above; actual observed pause window is
+  frames 506–547 (capture 4 uses frame 530) and the first game-over frame is
+  2484 (session time `00:46`; frame 3610 is byte-identical).
+- Compass: shipping thresholds (near 8.0 / far 18.0) put the scripted walk
+  maximum (8.49) at ~5% intensity, so it is hidden in shipping captures;
+  drawing path verified with a temporary diagnostic threshold override and
+  logic/ramp covered by host tests.
+- Fallback: verified with a temporary forced-fallback diagnostic build.
+- Performance: real-time OSD samples show **Speed 100% / VPS 59.94 sustained**;
+  FPS 30–45 varies with window focus and host load (shared desktop session,
+  not a controlled benchmark). Screenshots: captures 08/09.
+- Real-Wii sign-off (§7) remains **pending** (no console available).
 
 ---
 

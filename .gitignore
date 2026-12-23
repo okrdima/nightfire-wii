@@ -2,3 +2,4 @@ build
 build-debug/
 .DS_Store
 assets/audio/incoming/
+build-capture/

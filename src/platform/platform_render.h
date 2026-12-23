@@ -1,6 +1,8 @@
-/* platform_render.h — GRRLIB 3D scene + HUD overlay built from read-only core
- * state (contracts/platform-interface.md). Platform → core dependency
- * direction only: this layer never assigns to ElephantState or GoldfishContext.
+/* platform_render.h — Emberlight Low-Poly scene + pixel-UI overlay built from
+ * read-only core state (M7 contracts/platform-interface.md §1, layered on the
+ * M6 contract). Platform → core dependency direction only: this layer never
+ * assigns to ElephantState or GoldfishContext, never computes fuel/time/best
+ * arithmetic, and never advances the simulation.
  */
 #ifndef NF_PLATFORM_RENDER_H
 #define NF_PLATFORM_RENDER_H
@@ -58,12 +60,53 @@
 #define PLATFORM_MENU_SMALL_SIZE       14
 #define PLATFORM_MENU_LINE_H           42
 
-/* Records whether GRRLIB_InitSystemFont() succeeded (0). When false the HUD
- * degrades to a primitive fuel bar instead of drawing garbage/crashing. */
+/* M7 Emberlight layout constants (data-model §8; 640×480 pixel UI). */
+#define PLATFORM_HUD_FUEL_BAR_X   200
+#define PLATFORM_HUD_FUEL_BAR_Y   18
+#define PLATFORM_HUD_FUEL_BAR_H   14
+#define PLATFORM_COMPASS_CX       320
+#define PLATFORM_COMPASS_CY       432
+#define PLATFORM_COMPASS_SIZE     10
+#define PLATFORM_MENU_PANEL_X     120
+#define PLATFORM_MENU_PANEL_Y     72
+#define PLATFORM_MENU_PANEL_W     400
+#define PLATFORM_MENU_PANEL_H     336
+#define PLATFORM_MENU_TITLE_Y     92
+#define PLATFORM_MENU_CARD_X      150
+#define PLATFORM_MENU_CARD_Y0     148
+#define PLATFORM_MENU_CARD_W      340
+#define PLATFORM_MENU_CARD_H      72
+#define PLATFORM_MENU_CARD_STEP   82
+#define PLATFORM_PAUSE_PANEL_X    170
+#define PLATFORM_PAUSE_PANEL_Y    120
+#define PLATFORM_PAUSE_PANEL_W    300
+#define PLATFORM_PAUSE_PANEL_H    240
+#define PLATFORM_GAMEOVER_PANEL_X 150
+#define PLATFORM_GAMEOVER_PANEL_Y 100
+#define PLATFORM_GAMEOVER_PANEL_W 340
+#define PLATFORM_GAMEOVER_PANEL_H 280
+
+/* Records whether GRRLIB_InitSystemFont() succeeded (0). When false only the
+ * debug overlay degrades; the shipping pixel UI uses the baked atlas. */
 void platform_render_set_hud_text_ok(bool ok);
 
-/* Draw the 3D scene and the HUD overlay from read-only core state.
- * Never presents: main.c owns the single GRRLIB_Render() per frame. */
+/* Boot-time setup: static textures, UI atlas, initial camera/decor state.
+ * Returns false if the texture/UI path is unavailable; the renderer then
+ * degrades to flat palette colours + the primitive HUD bar (contract §8).
+ * Never crashes and never draws uninitialized data (FR-061). */
+bool platform_render_init(void);
+
+/* Advance presentation by exactly one fixed simulation tick. Called by main.c
+ * immediately after each sim_tick(); read-only w.r.t. EGM state. anim_tick
+ * only increments while the screen is MODE_SELECT or PLAYING; camera
+ * smoothing/decor regeneration are O(1). */
+void platform_render_tick(const ElephantState *es, const GoldfishContext *gc);
+
+/* Draw the current scene + overlay from read-only core state. Never advances
+ * time, never presents: main.c owns the single GRRLIB_Render() per frame. */
 void platform_render_frame(const ElephantState *es, const GoldfishContext *gc);
+
+/* Release static UI/texture descriptors (no heap; marks not-ready). */
+void platform_render_shutdown(void);
 
 #endif /* NF_PLATFORM_RENDER_H */
