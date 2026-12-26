@@ -79,8 +79,10 @@ Use these as the starting palette; tune on real hardware with TV gamma in mind.
 ### Player and enemies
 
 - Player: layered blocky silhouette — body, head, shoulder/arm blocks, and a
-  small warm lantern or backpack accent — so facing direction reads from above.
-  Keep the existing warm orange identity.
+  small carried warm lantern in the right hand — so facing direction reads from
+  above. The lantern emits a small additive amber core glow and casts a local
+  `GX_LIGHT1` pool of light that is always dimmer than the campfire. Keep the
+  existing warm orange identity.
 - Enemies: near-black stacked blocks with two small glowing ember eyes. Eyes
   are a presentation-only accent; every alive enemy is still drawn regardless
   of light radius (FR-026), so gameplay readability is unchanged.
@@ -111,7 +113,10 @@ Use these as the starting palette; tune on real hardware with TV gamma in mind.
 
 ### Lighting, fog, and post-look
 
-- Keep `GX_LIGHT0` (campfire) and `GX_LIGHT1` (flashlight). Extra lantern glow
+- Keep `GX_LIGHT0` (campfire) and `GX_LIGHT1` (player lantern/flashlight).
+  `GX_LIGHT1` follows the player with a radius capped below the campfire's and
+  brightness clamped strictly below the campfire's flickered `GX_LIGHT0`
+  output every frame (black/off on the player-less menu). Extra lantern glow
   is faked with additive sprites, not extra hardware lights.
 - Use cool ambient light and a dark blue-black clear color; let unlit ground
   and props fall off into darkness.

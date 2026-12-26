@@ -371,6 +371,23 @@ static void begin_additive_pass(void) {
 #define LIGHT_FLICKER_SALT    0x51A7F1E3u
 #define LIGHT_FLICKER_MIN     0.90f       /* flicker multiplier [0.90, 1.00] */
 
+/* Player lantern flashlamp (GX_LIGHT1, presentation only). Its brightness is
+ * a fixed fraction of the campfire's derived intensity and is defensively
+ * clamped below the campfire's flickered brightness every frame, so it can
+ * never outshine GX_LIGHT0 (FR-011 source of truth remains read-only). */
+#define PLAYER_LAMP_RADIUS        6.5f
+#define PLAYER_LAMP_INTENSITY_FRAC 0.55f
+#define PLAYER_LAMP_FLICKER_SALT  0x6C62272Eu
+#define PLAYER_LAMP_FLICKER_MIN   0.94f
+#define PLAYER_LAMP_COLOR         0xFFE2B4FFu /* warm lantern glow */
+#define PLAYER_LAMP_OFF_COLOR     0x000000FFu /* black: neutralizes GX_LIGHT1 */
+#define PLAYER_LAMP_GLOW_HALF     0.48f
+#define PLAYER_LAMP_SIDE          0.46f /* right-hand lantern offset */
+#define PLAYER_LAMP_FWD           0.10f
+#define PLAYER_LAMP_Y             0.72f
+#define PLAYER_LAMP_W             0.16f
+#define PLAYER_LAMP_H             0.24f
+
 #define CAMPFIRE_X            0.0f
 #define CAMPFIRE_Z            0.0f
 #define CAMPFIRE_STONE_COUNT  10u
@@ -413,21 +430,58 @@ static void scene_fog_disable(void) {
               rgba_to_gxcolor(visual_color(VISUAL_ROLE_NIGHT_VOID)));
 }
 
+/* Player lantern world position (shared by the GX_LIGHT1 point light, the
+ * opaque lantern body and the additive glow billboard). */
+static void player_lamp_world(f32 player_x, f32 player_z, f32 yaw,
+                              f32 *out_x, f32 *out_y, f32 *out_z) {
+    const f32 fx = sinf(yaw);
+    const f32 fz = cosf(yaw);
+    const f32 rx = cosf(yaw);
+    const f32 rz = -sinf(yaw);
+    *out_x = player_x + rx * PLAYER_LAMP_SIDE + fx * PLAYER_LAMP_FWD;
+    *out_y = PLAYER_LAMP_Y;
+    *out_z = player_z + rz * PLAYER_LAMP_SIDE + fz * PLAYER_LAMP_FWD;
+}
+
 /* Hero lighting (contract §4): cool ambient + campfire diffuse scaled by a
  * presentation-only flicker in [0.90, 1.00]. Core radius/intensity remain
- * authoritative and are never written back (FR-053). */
-static void scene_lighting(f32 radius, f32 intensity) {
+ * authoritative and are never written back (FR-053). GX_LIGHT1 is the
+ * player's lantern lamp: refreshed every frame (including menu, where it is
+ * loaded as black because GRRLIB's light mask bit is sticky once set). */
+static void scene_lighting(f32 radius, f32 intensity, bool player_lamp_on,
+                           f32 player_x, f32 player_z, f32 player_yaw) {
     const f32 f01 = visual_flicker01(s_v.anim_tick, LIGHT_FLICKER_SALT);
     const f32 flicker = LIGHT_FLICKER_MIN + (1.0f - LIGHT_FLICKER_MIN) * f01;
+    const f32 campfire_brightness = intensity * flicker;
 
     GRRLIB_SetLightAmbient(visual_color(VISUAL_ROLE_AMBIENT_NIGHT));
     GRRLIB_SetLightDiff(0u, (guVector){0.0f, 1.0f, 0.0f},
-                        radius, intensity * flicker, DIFFUSE_LIGHT);
+                        radius, campfire_brightness, DIFFUSE_LIGHT);
+
+    if (player_lamp_on && intensity > 0.0f && radius > 0.0f) {
+        f32 lx, ly, lz;
+        player_lamp_world(player_x, player_z, player_yaw, &lx, &ly, &lz);
+        const f32 lf = visual_flicker01(s_v.anim_tick,
+                                        PLAYER_LAMP_FLICKER_SALT);
+        const f32 lamp_flicker =
+            PLAYER_LAMP_FLICKER_MIN + (1.0f - PLAYER_LAMP_FLICKER_MIN) * lf;
+        f32 lamp_brightness =
+            intensity * PLAYER_LAMP_INTENSITY_FRAC * lamp_flicker;
+        if (lamp_brightness >= campfire_brightness)
+            lamp_brightness = campfire_brightness * 0.75f;
+        const f32 lamp_radius =
+            (radius < PLAYER_LAMP_RADIUS) ? radius : PLAYER_LAMP_RADIUS;
+        GRRLIB_SetLightDiff(1u, (guVector){lx, ly, lz}, lamp_radius,
+                            lamp_brightness, PLAYER_LAMP_COLOR);
+    } else {
+        GRRLIB_SetLightDiff(1u, (guVector){0.0f, 0.0f, 0.0f}, 1.0f, 1.0f,
+                            PLAYER_LAMP_OFF_COLOR);
+    }
 }
 
 /* Emissive/additive effects are self-lit: pass the vertex colour through
  * unlit, mirroring the GX_COLOR0A0 channel state GRRLIB_2dMode leaves
- * behind. The next frame's scene_lighting() re-enables the campfire light. */
+ * behind. The next frame's scene_lighting() re-enables both point lights. */
 static void scene_lighting_off(void) {
     GX_SetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_VTX, GX_SRC_VTX,
                    0u, GX_DF_NONE, GX_AF_NONE);
@@ -782,8 +836,8 @@ static void draw_props(const ElephantState *es) {
     }
 }
 
-/* Player: 6-box low-poly silhouette (torso, head, 2 legs, 2 arms) facing the
- * core yaw (radians; local +Z = player forward). */
+/* Player: 7-box low-poly silhouette (torso, head, 2 legs, 2 arms, carried
+ * lantern) facing the core yaw (radians; local +Z = player forward). */
 static void draw_player(const GoldfishContext *gc) {
     const f32 px = gc->player.pos_x;
     const f32 pz = gc->player.pos_z;
@@ -819,6 +873,16 @@ static void draw_player(const GoldfishContext *gc) {
     draw_unit_box(px + rx * 0.37f + fx * 0.02f, 0.92f,
                   pz + rz * 0.37f + fz * 0.02f, yaw_deg,
                   0.16f, 0.48f, 0.22f, sleeve);
+
+    /* Carried lantern frame in the right hand; the additive pass adds its
+     * warm core glow and GX_LIGHT1 casts its local pool of light. */
+    {
+        f32 lx, ly, lz;
+        player_lamp_world(px, pz, yaw, &lx, &ly, &lz);
+        scene_bind(PLATFORM_TEX_WOOD_DARK);
+        draw_unit_box(lx, ly, lz, yaw_deg, PLAYER_LAMP_W, PLAYER_LAMP_H,
+                      PLAYER_LAMP_W, 0xFFFFFFFFu);
+    }
 }
 
 /* Enemy silhouettes (FR-026): body + head for every alive enemy, never culled
@@ -905,6 +969,20 @@ static void draw_enemy_eyes(const ElephantState *es,
     }
 }
 
+/* Player lantern core: small warm additive billboard at the lamp position
+ * so the lamp source itself reads visibly brighter, still dimmer/smaller
+ * than the campfire halo. Called with TEX_GLOW bound and lighting off. */
+static void draw_player_lamp_glow(const GoldfishContext *gc) {
+    f32 lx, ly, lz;
+    player_lamp_world(gc->player.pos_x, gc->player.pos_z, gc->player.yaw,
+                      &lx, &ly, &lz);
+    const f32 f = visual_flicker01(s_v.anim_tick, PLAYER_LAMP_FLICKER_SALT);
+    draw_billboard(lx, ly, lz,
+                   PLAYER_LAMP_GLOW_HALF * (0.94f + 0.12f * f),
+                   visual_color(VISUAL_ROLE_FIRE_AMBER),
+                   (u32)(120.0f + 70.0f * f));
+}
+
 /* M3 stoke sparks: active, still-living ring-pool particles as additive
  * embers (read-only Goldfish state). */
 static void draw_sparks(const GoldfishContext *gc) {
@@ -950,6 +1028,7 @@ static void draw_textured_scene(const ElephantState *es,
     draw_campfire_glow(light_intensity);
     draw_decor_glows();
     if (!menu) {
+        draw_player_lamp_glow(gc);
         draw_enemy_eyes(es, gc);
         draw_sparks(gc);
     }
@@ -1612,7 +1691,8 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
     if (s_v.textures_ok)
         install_3d_format();
     scene_fog_enable();
-    scene_lighting(light_radius, light_intensity);
+    scene_lighting(light_radius, light_intensity, !menu,
+                   gc->player.pos_x, gc->player.pos_z, gc->player.yaw);
     begin_opaque_pass();
     if (s_v.textures_ok) {
         draw_textured_scene(es, gc, menu, light_intensity);

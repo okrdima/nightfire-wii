@@ -275,10 +275,22 @@ per-face `GX_Position3f32`, `GX_Normal3f32`, `GX_Color1u32`,
   gc->campfire_light.intensity * flicker, DIFFUSE_LIGHT);`
   where `flicker` is a presentation multiplier in `[0.90, 1.00]` from
   `visual_flicker01(anim_tick, salt)`.
-- Optional `GX_LIGHT1` player fill: a low-brightness cool point light at the
-  player position, presentation-only. It never changes core flashlight values.
+- `GX_LIGHT1` player lantern/flashlight: a warm point light in the player's
+  lantern hand, presentation-only. Its radius is `min(campfire_radius, 6.5)`
+  and its brightness is `0.55 * campfire_intensity * lamp_flicker` (with a
+  small deterministic `[0.94, 1.00]` flicker), defensively clamped strictly
+  below the flickered `GX_LIGHT0` brightness. It never changes core
+  flashlight values.
+- Because GRRLIB's light mask bit for `GX_LIGHT1` is sticky once set, the
+  light is refreshed every frame: on `MODE_SELECT` (no player) it is loaded
+  with a black colour, and on `PAUSED`/`GAME_OVER` it stays at the frozen
+  player pose. `scene_lighting_off()` only switches the additive channel to
+  unlit; the next frame's `scene_lighting()` restores both lights.
+- The player silhouette carries a small dark lantern box plus a warm additive
+  core billboard (smaller and dimmer than the campfire halo).
 - `gc->campfire_light.radius`/`.intensity` are read-only and remain
-  authoritative; the flicker multiplier is never written back.
+  authoritative; neither the campfire flicker nor the lantern flicker is ever
+  written back.
 
 ---
 
