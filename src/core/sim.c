@@ -1,10 +1,11 @@
 /* sim.c — fixed-tick driver (contracts/core-api.md, data-model §9).
  *
  * Fixed internal order for determinism (M6 data-model §9):
- *   flow gate → elephant tick → derived campfire light → input ring push →
- *   player movement/aim → controls (dash/swing) → spark update →
- *   gather/stoke action → derived light refresh → flashlight cone + enemy
- *   update → audio update → visible set → telemetry → game-over check.
+ *   flow gate → elephant tick → prop respawn timers → derived campfire light
+ *   → input ring push → player movement/aim → controls (dash/swing) → spark
+ *   update → gather/stoke action → derived light refresh → flashlight cone +
+ *   enemy update (+ harass fuel drain) → audio update → visible set →
+ *   telemetry → game-over check.
  * Pure: no heap, no globals, no wall-clock reads; depends only on the two
  * states + the input sample.
  */
@@ -16,6 +17,7 @@
 #include "audio.h"
 #include "campfire_light.h"
 #include "controls.h"
+#include "enemy.h"
 #include "elephant_state.h"
 #include "flashlight.h"
 #include "game_flow.h"
@@ -39,6 +41,9 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
 
     /* 1. Persistent (Elephant) update. */
     elephant_state_tick(elephant);
+
+    /* 1a. M3 respawn: inactive props count down toward re-appearing. */
+    (void)wood_respawn_tick(elephant);
 
     /* 1b. Derived campfire light (Goldfish, FR-011): pure function of the
      *     post-tick fuel. Recomputed every tick, never authoritative. */
@@ -144,9 +149,22 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
         const EnemyTickResult er =
             enemy_update(elephant->enemies, elephant->enemy_count,
                          elephant->campfire_fuel, goldfish->campfire_light.radius,
-                         &cone, cfg);
+                         &cone, cfg, goldfish->player.pos_x, goldfish->player.pos_z);
         if (er.contact != 0u)
             goldfish->session_over = 1u;
+
+        /* PRD §2: enemies harassing the player drain fuel faster. */
+        const f32 harass = enemy_harass_drain(er.harass_count, cfg);
+        if (harass > 0.0f && !goldfish->session_over) {
+            f32 fuel = elephant->campfire_fuel - harass;
+            if (fuel < cfg->fuel_min)
+                fuel = cfg->fuel_min;
+            else if (fuel > cfg->fuel_max)
+                fuel = cfg->fuel_max;
+            elephant->campfire_fuel = fuel;
+            goldfish->campfire_light =
+                campfire_light_from_fuel(fuel, cfg);
+        }
     }
 
     /* 3h. M4 audio derived mix + core event emission (FR-025). */

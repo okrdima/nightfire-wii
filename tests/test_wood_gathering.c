@@ -64,10 +64,11 @@ TEST(test_pickup_removes_prop_and_increments_carry) {
 
     ASSERT_EQ_U32(1u, wood_pickup(&es, &gc, px, pz));
     ASSERT_EQ_INT(0, (int)es.static_props[pick].active);
+    ASSERT_EQ_U32(WOOD_RESPAWN_TICKS, es.static_props[pick].respawn_timer);
     ASSERT_EQ_U32(1u, gc.carried_count);
     ASSERT_EQ_INT((int)kind, (int)gc.carried_kinds[0]);
     ASSERT_EQ_F(fuel_before, es.campfire_fuel); /* pickup never touches fuel */
-    /* Only the picked prop's active flag changed. */
+    /* Only the picked prop's active/timer fields changed. */
     for (int i = 0; i < MAX_PROPS; i++) {
         if (i == pick)
             continue;
@@ -358,6 +359,93 @@ TEST(test_spark_state_does_not_carry_over_between_sessions) {
     ASSERT_MEM_EQ(&ga, &gb, sizeof ga);
 }
 
+/* ---- deterministic prop respawn (M3 follow-up) ------------------------- */
+
+TEST(test_pickup_starts_respawn_timer_and_prop_returns) {
+    ElephantState es;
+    GoldfishContext gc;
+    elephant_state_init(&es, 0x5EED1234u);
+    clear_props(&es);
+    add_prop(&es, 5u, 1.0f, 0.0f, WOOD_KIND_BRANCH);
+    add_prop(&es, 7u, -2.0f, 1.0f, WOOD_KIND_LOG);
+    goldfish_ctx_init(&gc);
+
+    const StaticProp before = es.static_props[5];
+    ASSERT_EQ_U32(1u, wood_pickup(&es, &gc, 1.0f, 0.0f));
+    ASSERT_EQ_INT(0, (int)es.static_props[5].active);
+    ASSERT_EQ_U32(WOOD_RESPAWN_TICKS, es.static_props[5].respawn_timer);
+    ASSERT_EQ_F(before.x, es.static_props[5].x);
+    ASSERT_EQ_F(before.z, es.static_props[5].z);
+    ASSERT_EQ_U32(before.kind, es.static_props[5].kind);
+    ASSERT_EQ_INT(1, (int)es.static_props[7].active);
+    ASSERT_EQ_U32(0u, es.static_props[7].respawn_timer);
+
+    /* The prop stays absent until the full delay elapses. */
+    for (u32 t = 1u; t < WOOD_RESPAWN_TICKS; t++) {
+        ASSERT_EQ_U32(0u, wood_respawn_tick(&es));
+        ASSERT_EQ_INT(0, (int)es.static_props[5].active);
+        ASSERT_EQ_U32(WOOD_RESPAWN_TICKS - t,
+                      es.static_props[5].respawn_timer);
+    }
+    ASSERT_EQ_U32(1u, wood_respawn_tick(&es));
+    ASSERT_EQ_INT(1, (int)es.static_props[5].active);
+    ASSERT_EQ_U32(0u, es.static_props[5].respawn_timer);
+    ASSERT_EQ_F(before.x, es.static_props[5].x);
+    ASSERT_EQ_F(before.z, es.static_props[5].z);
+    ASSERT_EQ_U32(before.kind, es.static_props[5].kind);
+
+    /* Active props are untouched by further respawn ticks. */
+    const StaticProp returned = es.static_props[5];
+    ASSERT_EQ_U32(0u, wood_respawn_tick(&es));
+    ASSERT_MEM_EQ(&returned, &es.static_props[5], sizeof returned);
+    ASSERT_EQ_U32(0u, wood_respawn_tick(NULL));
+}
+
+TEST(test_respawn_via_sim_tick_is_deterministic) {
+    ElephantState ea, eb;
+    GoldfishContext ga, gb;
+    elephant_state_init(&ea, 0x5EED1234u);
+    elephant_state_init(&eb, 0x5EED1234u);
+    prop_scatter_apply(&ea);
+    prop_scatter_apply(&eb);
+    goldfish_ctx_init(&ga);
+    goldfish_ctx_init(&gb);
+
+    int pick = -1;
+    for (int i = 0; i < MAX_PROPS; i++) {
+        if (ea.static_props[i].active) {
+            pick = i;
+            break;
+        }
+    }
+    ASSERT_TRUE(pick >= 0);
+    ga.player.pos_x = ea.static_props[pick].x;
+    ga.player.pos_z = ea.static_props[pick].z;
+    gb.player.pos_x = eb.static_props[pick].x;
+    gb.player.pos_z = eb.static_props[pick].z;
+
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    in.buttons_down = SIM_BUTTON_INTERACT;
+    sim_tick(&ea, &ga, &in);
+    sim_tick(&eb, &gb, &in);
+    ASSERT_EQ_INT(0, (int)ea.static_props[pick].active);
+    ASSERT_EQ_U32(WOOD_RESPAWN_TICKS, ea.static_props[pick].respawn_timer);
+
+    memset(&in, 0, sizeof in);
+    for (u32 t = 1u; t < WOOD_RESPAWN_TICKS; t++) {
+        sim_tick(&ea, &ga, &in);
+        sim_tick(&eb, &gb, &in);
+        ASSERT_EQ_INT(0, (int)ea.static_props[pick].active);
+    }
+    sim_tick(&ea, &ga, &in);
+    sim_tick(&eb, &gb, &in);
+    ASSERT_EQ_INT(1, (int)ea.static_props[pick].active);
+    ASSERT_EQ_U32(0u, ea.static_props[pick].respawn_timer);
+    ASSERT_MEM_EQ(&ea, &eb, sizeof ea);
+    ASSERT_MEM_EQ(&ga, &gb, sizeof ga);
+}
+
 /* ---- sim_tick wiring + movement penalty -------------------------------- */
 
 TEST(test_interact_action_pickup_then_stoke_via_sim_tick) {
@@ -621,6 +709,8 @@ void nf_suite_wood_gathering_run(void) {
     RUN_TEST(test_spark_ring_wraps_without_overflow);
     RUN_TEST(test_spark_update_integrates_and_expires);
     RUN_TEST(test_spark_state_does_not_carry_over_between_sessions);
+    RUN_TEST(test_pickup_starts_respawn_timer_and_prop_returns);
+    RUN_TEST(test_respawn_via_sim_tick_is_deterministic);
     RUN_TEST(test_interact_action_pickup_then_stoke_via_sim_tick);
     RUN_TEST(test_carry_slows_movement);
     RUN_TEST(test_scatter_uses_balance_config_tunables);

@@ -14,22 +14,35 @@
 
 #define MAX_ENEMIES 16
 
+/* Pac-Man-style direction constants */
+#define ENEMY_DIR_NONE   0u
+#define ENEMY_DIR_NORTH   1u
+#define ENEMY_DIR_SOUTH   2u
+#define ENEMY_DIR_EAST    3u
+#define ENEMY_DIR_WEST    4u
+
 #define ENEMY_LIGHT_MODE_REPEL   0u
 #define ENEMY_LIGHT_MODE_DESTROY 1u
 
 typedef struct Enemy {
     f32 x, z;          /* ground-plane position (y implicitly 0) */
     f32 approach_rate; /* current rate from enemy_approach_rate (units/sec) */
+    u8  dir;           /* current direction: NONE, NORTH, SOUTH, EAST, WEST */
     u8  alive;         /* 1 = active, 0 = destroyed slot */
-    u8  pad[3];        /* explicit padding; zero-filled */
+    u8  pad[2];        /* explicit padding; zero-filled */
 } Enemy;
 
 typedef struct EnemyTickResult {
-    u8  contact;       /* 1 if any alive enemy is within reach at fuel <= fuel_min */
-    u32 alive_count;   /* alive enemies after the step */
+    u8  contact;        /* 1 if any alive enemy is within reach at fuel <= fuel_min */
+    u32 alive_count;    /* alive enemies after the step */
+    u32 harass_count;   /* alive enemies within reach of the player after step */
 } EnemyTickResult;
 
-/* Forward declaration (defined in elephant_state.h) to avoid include cycle. */
+/* Extra campfire fuel drained by `harass_count` enemies during one tick.
+ * Each harassing enemy adds half the mode base drain rate. Pure. */
+f32 enemy_harass_drain(u32 harass_count, const BalanceConfig *cfg);
+
+/* Forward declaration (defined in elephant_state.h to avoid include cycle). */
 struct ElephantState;
 
 /* Pure linear fuel→rate map (FR-023): rate_min at fuel_max, rate_max at
@@ -50,13 +63,15 @@ u32 enemy_spawn_generate(Enemy out[MAX_ENEMIES], u32 world_seed,
  * the current derived light radius. Writes only enemies/enemy_count. */
 void enemy_spawn_apply(struct ElephantState *es);
 
-/* Pure per-tick enemy step (FR-022/023/024 + composition D6). Mutates the
- * provided enemies[0..enemy_count) array only; no globals. Approach toward
- * origin, light repel/destroy, flashlight repulsion, max-wins composition
- * (ties favor campfire light), world clamp, contact detection at fuel_min. */
+/* Pure per-tick enemy step (FR-022/023/FR-024 + composition D6). Mutates the
+ * provided enemies[0..enemy_count) array only; no globals.
+ * Movement is axis-aligned on a grid (Pac-Man style) to ensure deterministic
+ * pathing. At each grid junction, enemies choose a new direction that
+ * moves them closer to the player. */
 EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                              f32 fuel, f32 light_radius,
                              const FlashlightCone *flashlight,
-                             const BalanceConfig *cfg);
+                             const BalanceConfig *cfg,
+                             f32 player_x, f32 player_z);
 
 #endif /* NF_CORE_ENEMY_H */

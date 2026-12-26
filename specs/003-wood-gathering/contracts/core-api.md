@@ -127,8 +127,10 @@ unchanged, so US1's bit-identical layout is preserved.
 ```c
 #define WOOD_KIND_BRANCH 0u
 #define WOOD_KIND_LOG    1u
+#define WOOD_RESPAWN_TICKS (3u * (u32)TICK_HZ) /* 180 ticks = 3 s */
 
 u32  wood_pickup(ElephantState *es, GoldfishContext *gc, f32 player_x, f32 player_z);
+u32  wood_respawn_tick(ElephantState *es);
 f32  wood_stoke(ElephantState *es, GoldfishContext *gc, f32 player_x, f32 player_z);
 void wood_handle_interact(ElephantState *es, GoldfishContext *gc, f32 player_x, f32 player_z);
 bool wood_near_campfire(const ElephantState *es, f32 player_x, f32 player_z);
@@ -136,8 +138,15 @@ bool wood_near_campfire(const ElephantState *es, f32 player_x, f32 player_z);
 
 - Pickup: nearest active prop with `dist² <= pickup_range²` (inclusive; lowest
   index wins ties); rejected when `carried_count >= min(carry_limit,
-  MAX_CARRIED)`; sets `static_props[i].active = 0`; pushes kind onto the
-  Goldfish carried stack; fuel untouched.
+  MAX_CARRIED)`; sets `static_props[i].active = 0` and starts its deterministic
+  `respawn_timer = WOOD_RESPAWN_TICKS`; pushes kind onto the Goldfish carried
+  stack; fuel untouched.
+- Respawn: `wood_respawn_tick(es)` runs once per playing tick (after
+  `elephant_state_tick`, skipped when paused/flow-frozen); each inactive prop
+  with a nonzero timer decrements once and becomes active again at its
+  original x/z/kind when the timer hits 0. `StaticProp.respawn_timer` uses the
+  existing trailing padding byte, so `sizeof(StaticProp)` stays 12 and
+  `sizeof(ElephantState)` stays 1268.
 - Stoke: requires `carried_count > 0` and `dist² <= stoke_range²`; pops one
   carried prop (LIFO); branch adds `stoke_min`, log adds `stoke_max`, clamped
   to `[fuel_min, fuel_max]`; emits a spark burst; returns fuel actually added.
@@ -188,6 +197,7 @@ to `"0/<limit>"`; the platform uses `hud_snapshot_build_gc` for the live
 
 ```
 1.  elephant_state_tick()
+1a. wood_respawn_tick() (respawn timers; deterministic)
 1b. campfire_light = f(post-tick fuel)
 2.  input_history push
 3.  player movement (carry speed penalty) + aim

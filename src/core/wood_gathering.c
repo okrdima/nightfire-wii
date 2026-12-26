@@ -11,6 +11,9 @@
 #include "audio.h"
 #include "spark.h"
 
+_Static_assert(WOOD_RESPAWN_TICKS <= 255u,
+               "WOOD_RESPAWN_TICKS must fit StaticProp.respawn_timer");
+
 static u32 effective_carry_limit(const ElephantState *es) {
     const u32 limit = es->balance.carry_limit;
     return (limit < (u32)MAX_CARRIED) ? limit : (u32)MAX_CARRIED;
@@ -54,6 +57,7 @@ u32 wood_pickup(ElephantState *es, GoldfishContext *gc, f32 player_x,
         return 0u;
 
     es->static_props[best].active = 0u; /* removed from the world */
+    es->static_props[best].respawn_timer = (u8)WOOD_RESPAWN_TICKS;
     const u16 kind = es->static_props[best].kind;
     gc->carried_kinds[gc->carried_count] =
         (kind == WOOD_KIND_LOG) ? (u16)WOOD_KIND_LOG : (u16)WOOD_KIND_BRANCH;
@@ -61,6 +65,23 @@ u32 wood_pickup(ElephantState *es, GoldfishContext *gc, f32 player_x,
     /* FR-025: pickup feedback is a core-emitted audio event. */
     (void)audio_emit_event(gc, (u32)AUDIO_CUE_PICKUP, 1.0f);
     return 1u;
+}
+
+u32 wood_respawn_tick(ElephantState *es) {
+    if (es == 0)
+        return 0u;
+    u32 respawned = 0u;
+    for (u32 i = 0u; i < (u32)MAX_PROPS; i++) {
+        StaticProp *p = &es->static_props[i];
+        if (p->active || p->respawn_timer == 0u)
+            continue;
+        p->respawn_timer--;
+        if (p->respawn_timer == 0u) {
+            p->active = 1u;
+            respawned++;
+        }
+    }
+    return respawned;
 }
 
 f32 wood_stoke(ElephantState *es, GoldfishContext *gc, f32 player_x,

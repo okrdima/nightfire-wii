@@ -102,7 +102,7 @@ shasum -a 256 build/nightfire_wii.dol
 1. Launch `build/nightfire_wii.dol` in Dolphin (or via `wiiload` on Wii).
 2. Boot: 60x60 ground, player cube, props, HUD `100 / 100`, and dark
    low-poly enemy silhouettes distributed around the clearing outside the
-   light radius (default 5 enemies).
+   light radius (default 3 enemies).
 3. Let the fire drain (or wait) — fire crackle volume fades, enemy hiss cues
    become more frequent/intense below 70/40/15 fuel, and at fuel 0 the fire-out
    sound plays once and enemy cues dominate.

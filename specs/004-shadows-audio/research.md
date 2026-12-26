@@ -276,12 +276,12 @@ the implementation and host tests.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `enemy_count` | `u32` | `5` | Desired enemies; clamped to `MAX_ENEMIES`/`MAX_VISIBLE-1` |
+| `enemy_count` | `u32` | `3` | Desired enemies; clamped to `MAX_ENEMIES`/`MAX_VISIBLE-1` |
 | `enemy_spawn_min_radius` | `f32` | `20.0f` | Inner spawn annulus radius (> light radius max) |
 | `enemy_spawn_max_radius` | `f32` | `28.0f` | Outer spawn annulus radius (<= world half-size) |
 | `enemy_approach_rate_min` | `f32` | `0.15f` | Units/sec at `fuel_max` |
 | `enemy_approach_rate_max` | `f32` | `2.0f` | Units/sec at `fuel_min` |
-| `enemy_reach_radius` | `f32` | `1.5f` | Campfire contact radius for session end at fuel 0 |
+| `enemy_reach_radius` | `f32` | `1.5f` | Campfire contact radius for session end at fuel 0; also inclusive player-harass radius (each nearby shadow adds half base drain) |
 | `enemy_light_mode` | `u32` | `0` | 0 = repel to light boundary, 1 = destroy |
 | `enemy_worst_case_sec` | `f32` | `60.0f` | SC-013 bound (documented, test horizon) |
 | `flashlight_range` | `f32` | `14.0f` | Cone length (world units) |

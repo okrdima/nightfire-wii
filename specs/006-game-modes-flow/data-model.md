@@ -17,7 +17,7 @@ typedef enum GameMode {
 
 | Mode | `base_drain_per_sec` | `difficulty_factor` | `enemy_count` | `enemy_approach_rate_min` | `enemy_approach_rate_max` |
 |------|----------------------|---------------------|---------------|---------------------------|---------------------------|
-| Survival | `1.0f` | `0.05f` | `5u` | `0.15f` | `2.0f` |
+| Survival | `1.0f` | `0.05f` | `3u` | `0.15f` | `2.0f` |
 | Chill | `0.5f` | `0.025f` | `0u` | `0.15f` | `2.0f` |
 | Hardcore | `1.5f` | `0.075f` | `8u` | `0.25f` | `2.5f` |
 

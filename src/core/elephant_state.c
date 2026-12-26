@@ -41,7 +41,7 @@ BalanceConfig balance_config_default(void) {
     cfg.spark_spawn_radius = 0.35f;
     cfg.spark_spawn_y = 0.30f;
     /* M4 enemy/flashlight/audio tunables (research D10). */
-    cfg.enemy_count = 5u;
+    cfg.enemy_count = 3u;
     cfg.enemy_spawn_min_radius = 20.0f;
     cfg.enemy_spawn_max_radius = 28.0f;
     cfg.enemy_approach_rate_min = 0.15f;

@@ -271,7 +271,7 @@ TEST(test_enemy_light_repel_and_destroy_modes) {
     enemies[1].alive = 1u;
 
     /* Repel mode: strictly-inside enemy is projected out to light radius. */
-    EnemyTickResult r = enemy_update(enemies, 2u, 50.0f, 5.0f, 0, &cfg);
+    EnemyTickResult r = enemy_update(enemies, 2u, 50.0f, 5.0f, 0, &cfg, 0.0f, 0.0f);
     ASSERT_EQ_INT(1, (int)enemies[0].alive);
     ASSERT_NEAR(5.0f, enemies[0].x, 1e-4);
     ASSERT_NEAR(0.0f, enemies[0].z, 1e-4);
@@ -289,13 +289,103 @@ TEST(test_enemy_light_repel_and_destroy_modes) {
     enemies[1].x = 10.0f;
     enemies[1].z = 0.0f;
     enemies[1].alive = 1u;
-    r = enemy_update(enemies, 2u, 50.0f, 5.0f, 0, &cfg);
+    r = enemy_update(enemies, 2u, 50.0f, 5.0f, 0, &cfg, 0.0f, 0.0f);
     ASSERT_EQ_INT(0, (int)enemies[0].alive);
     ASSERT_EQ_F(0.0f, enemies[0].x);
     ASSERT_EQ_F(0.0f, enemies[0].z);
     ASSERT_EQ_INT(1, (int)enemies[1].alive);
     ASSERT_EQ_U32(1u, r.alive_count);
     ASSERT_EQ_U32(0u, r.contact);
+}
+
+TEST(test_enemy_grid_movement_axis_aligned_and_targets_player) {
+    BalanceConfig cfg = balance_config_default();
+    cfg.enemy_approach_rate_min = 2.0f;
+    cfg.enemy_approach_rate_max = 2.0f;
+    cfg.enemy_light_mode = ENEMY_LIGHT_MODE_REPEL;
+    cfg.world_half_size = 30.0f;
+
+    Enemy enemies[MAX_ENEMIES];
+    memset(enemies, 0, sizeof enemies);
+    enemies[0].x = 10.0f;
+    enemies[0].z = 0.0f;
+    enemies[0].alive = 1u;
+
+    /* Player straight north of the enemy: initial direction must target the
+     * player (+Z), not the origin (-X). */
+    EnemyTickResult r = enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg,
+                                     10.0f, 10.0f);
+    ASSERT_EQ_U32(1u, r.alive_count);
+    ASSERT_EQ_U32(0u, r.contact);
+    ASSERT_EQ_INT((int)ENEMY_DIR_NORTH, (int)enemies[0].dir);
+    ASSERT_EQ_F(10.0f, enemies[0].x);
+    ASSERT_TRUE(enemies[0].z > 0.0f);
+    ASSERT_NEAR(2.0f * SIM_DT_SEC, enemies[0].z, 1e-5f);
+
+    /* Each tick moves along exactly one axis, even across junctions. */
+    enemies[0].x = 0.0f;
+    enemies[0].z = 0.0f;
+    enemies[0].dir = ENEMY_DIR_NONE;
+    for (int i = 0; i < 240; i++) {
+        const f32 px = enemies[0].x;
+        const f32 pz = enemies[0].z;
+        r = enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg, 7.3f, -5.1f);
+        ASSERT_EQ_U32(1u, r.alive_count);
+        ASSERT_TRUE(enemies[0].dir >= ENEMY_DIR_NORTH &&
+                    enemies[0].dir <= ENEMY_DIR_WEST);
+        const bool x_moved = enemies[0].x != px;
+        const bool z_moved = enemies[0].z != pz;
+        if (x_moved || z_moved)
+            ASSERT_FALSE(x_moved && z_moved);
+    }
+    ASSERT_TRUE(enemies[0].x != 0.0f || enemies[0].z != 0.0f);
+}
+
+TEST(test_enemy_grid_junction_favors_forward_and_avoids_reversal) {
+    BalanceConfig cfg = balance_config_default();
+    cfg.enemy_approach_rate_min = 6.0f; /* 0.1 units/tick at 60 Hz */
+    cfg.enemy_approach_rate_max = 6.0f;
+    cfg.world_half_size = 30.0f;
+
+    Enemy enemies[MAX_ENEMIES];
+    const f32 step = 6.0f * SIM_DT_SEC;
+    const f32 z_before = 2.0f - 0.5f * step;
+
+    /* Moving north across the z=2 junction toward a player due north: keep
+     * favoring the current direction. */
+    memset(enemies, 0, sizeof enemies);
+    enemies[0].x = 0.0f;
+    enemies[0].z = z_before;
+    enemies[0].dir = ENEMY_DIR_NORTH;
+    enemies[0].alive = 1u;
+    enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg, 0.0f, 20.0f);
+    ASSERT_EQ_INT((int)ENEMY_DIR_NORTH, (int)enemies[0].dir);
+    ASSERT_EQ_F(0.0f, enemies[0].x);
+    ASSERT_NEAR(z_before + step, enemies[0].z, 1e-5f);
+
+    /* Player to the east of the junction: turn toward the player. */
+    memset(enemies, 0, sizeof enemies);
+    enemies[0].x = 0.0f;
+    enemies[0].z = z_before;
+    enemies[0].dir = ENEMY_DIR_NORTH;
+    enemies[0].alive = 1u;
+    enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg, 10.0f, 2.0f);
+    ASSERT_EQ_INT((int)ENEMY_DIR_EAST, (int)enemies[0].dir);
+    ASSERT_NEAR(step, enemies[0].x, 1e-5f);
+    ASSERT_EQ_F(z_before, enemies[0].z);
+
+    /* Player directly behind: never immediately reverse south; take a
+     * perpendicular turn instead. */
+    memset(enemies, 0, sizeof enemies);
+    enemies[0].x = 0.0f;
+    enemies[0].z = z_before;
+    enemies[0].dir = ENEMY_DIR_NORTH;
+    enemies[0].alive = 1u;
+    enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg, 0.0f, -20.0f);
+    ASSERT_TRUE(enemies[0].dir == ENEMY_DIR_EAST ||
+                enemies[0].dir == ENEMY_DIR_WEST);
+    ASSERT_EQ_F(z_before, enemies[0].z);
+    ASSERT_NEAR(step, fabsf(enemies[0].x), 1e-5f);
 }
 
 TEST(test_sim_stoke_repels_enemy_same_tick) {
@@ -332,7 +422,7 @@ TEST(test_contact_only_at_fuel_min_and_reach_boundary_inclusive) {
     enemies[0].alive = 1u;
 
     /* Fuel above fuel_min: contact never triggers. */
-    EnemyTickResult r = enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg);
+    EnemyTickResult r = enemy_update(enemies, 1u, 50.0f, 0.0f, 0, &cfg, 0.0f, 0.0f);
     ASSERT_EQ_U32(0u, r.contact);
 
     /* Fuel at fuel_min: inside reach triggers exactly at the boundary. */
@@ -340,7 +430,7 @@ TEST(test_contact_only_at_fuel_min_and_reach_boundary_inclusive) {
     enemies[0].x = cfg.enemy_reach_radius;
     enemies[0].z = 0.0f;
     enemies[0].alive = 1u;
-    r = enemy_update(enemies, 1u, cfg.fuel_min, 0.0f, 0, &cfg);
+    r = enemy_update(enemies, 1u, cfg.fuel_min, 0.0f, 0, &cfg, 0.0f, 0.0f);
     ASSERT_EQ_U32(1u, r.contact);
 
     /* Just outside reach does not trigger. */
@@ -348,7 +438,7 @@ TEST(test_contact_only_at_fuel_min_and_reach_boundary_inclusive) {
     enemies[0].x = cfg.enemy_reach_radius + 0.1f;
     enemies[0].z = 0.0f;
     enemies[0].alive = 1u;
-    r = enemy_update(enemies, 1u, cfg.fuel_min, 0.0f, 0, &cfg);
+    r = enemy_update(enemies, 1u, cfg.fuel_min, 0.0f, 0, &cfg, 0.0f, 0.0f);
     ASSERT_EQ_U32(0u, r.contact);
 }
 
@@ -422,9 +512,11 @@ TEST(test_sc014_enemy_positions_bit_identical_over_60_seconds) {
                                               (t % 240u < 120u) ? 2.0f : -2.0f,
                                               cfg);
         const EnemyTickResult ra = enemy_update(a.enemies, a.enemy_count,
-                                                fuel, light_r, &cone, cfg);
+                                                fuel, light_r, &cone, cfg,
+                                                0.0f, 0.0f);
         const EnemyTickResult rb = enemy_update(b.enemies, b.enemy_count,
-                                                fuel, light_r, &cone, cfg);
+                                                fuel, light_r, &cone, cfg,
+                                                0.0f, 0.0f);
         ASSERT_EQ_U32(ra.alive_count, rb.alive_count);
         ASSERT_EQ_U32(ra.contact, rb.contact);
         ASSERT_MEM_EQ(a.enemies, b.enemies, sizeof a.enemies);
@@ -545,7 +637,8 @@ TEST(test_flashlight_repels_only_inside_cone_with_configured_force) {
     enemies[2].alive = 1u;
 
     const f32 step = cfg.flashlight_repel_speed * SIM_DT_SEC;
-    EnemyTickResult r = enemy_update(enemies, 3u, 100.0f, 0.0f, &cone, &cfg);
+    EnemyTickResult r = enemy_update(enemies, 3u, 100.0f, 0.0f, &cone, &cfg,
+                                     0.0f, 0.0f);
     ASSERT_EQ_U32(3u, r.alive_count);
     ASSERT_NEAR(5.0f + step, enemies[0].x, 1e-4);
     ASSERT_NEAR(0.0f, enemies[0].z, 1e-4);
@@ -562,7 +655,7 @@ TEST(test_flashlight_repels_only_inside_cone_with_configured_force) {
     enemies[0].x = 10.0f;
     enemies[0].z = 0.0f;
     enemies[0].alive = 1u;
-    r = enemy_update(enemies, 1u, 0.0f, 0.0f, &cone2, &cfg2);
+    r = enemy_update(enemies, 1u, 0.0f, 0.0f, &cone2, &cfg2, 0.0f, 0.0f);
     ASSERT_EQ_INT(1, (int)enemies[0].alive);
     ASSERT_TRUE(enemies[0].x > 10.0f);
     const f32 expected =
@@ -589,14 +682,14 @@ TEST(test_flashlight_light_composition_rules) {
     enemies[0].x = 3.0f;
     enemies[0].z = 0.0f;
     EnemyTickResult r =
-        enemy_update(enemies, 1u, 50.0f, 5.0f, &cone, &cfg);
+        enemy_update(enemies, 1u, 50.0f, 5.0f, &cone, &cfg, 0.0f, 0.0f);
     ASSERT_NEAR(5.0f, enemies[0].x, 1e-4);
     ASSERT_EQ_U32(1u, r.alive_count);
 
     /* Flashlight candidate farther than light candidate -> flashlight wins. */
     enemies[0].x = 4.96f;
     enemies[0].z = 0.0f;
-    r = enemy_update(enemies, 1u, 50.0f, 5.0f, &cone, &cfg);
+    r = enemy_update(enemies, 1u, 50.0f, 5.0f, &cone, &cfg, 0.0f, 0.0f);
     ASSERT_NEAR(4.96f + step, enemies[0].x, 1e-4);
     ASSERT_TRUE(enemies[0].x > 5.0f);
 
@@ -612,7 +705,8 @@ TEST(test_flashlight_light_composition_rules) {
     ASSERT_EQ_INT(1, (int)tie_cone.active);
     enemies[0].x = 0.0f;
     enemies[0].z = 0.0f;
-    r = enemy_update(enemies, 1u, 50.0f, 4.0f, &tie_cone, &tie_cfg);
+    r = enemy_update(enemies, 1u, 50.0f, 4.0f, &tie_cone, &tie_cfg, 0.0f,
+                     0.0f);
     ASSERT_NEAR(4.0f, enemies[0].x, 1e-5);
     ASSERT_NEAR(0.0f, enemies[0].z, 1e-5);
 
@@ -627,7 +721,8 @@ TEST(test_flashlight_light_composition_rules) {
     enemies[0].x = 3.0f;
     enemies[0].z = 0.0f;
     enemies[0].alive = 1u;
-    r = enemy_update(enemies, 1u, 50.0f, 5.0f, &dcone, &destroy_cfg);
+    r = enemy_update(enemies, 1u, 50.0f, 5.0f, &dcone, &destroy_cfg, 0.0f,
+                     0.0f);
     ASSERT_EQ_INT(0, (int)enemies[0].alive);
     ASSERT_EQ_F(0.0f, enemies[0].x);
     ASSERT_EQ_F(0.0f, enemies[0].z);
@@ -959,6 +1054,99 @@ TEST(test_sim_tick_audio_updates_and_destroyed_enemy_hidden) {
     ASSERT_EQ_U32(3u, gc2.visible_entity_ids[2]);
 }
 
+/* ---- enemy consequence: nearby shadows accelerate fuel drain (PRD §2) --- */
+
+TEST(test_enemy_harass_drain_amount_and_reach_boundary) {
+    const BalanceConfig cfg = balance_config_default();
+    const f32 one = cfg.base_drain_per_sec * 0.5f * SIM_DT_SEC;
+    ASSERT_EQ_F(0.0f, enemy_harass_drain(0u, &cfg));
+    ASSERT_EQ_F(0.0f, enemy_harass_drain(2u, 0));
+    ASSERT_NEAR(one, enemy_harass_drain(1u, &cfg), 1e-7f);
+    ASSERT_NEAR(3.0f * one, enemy_harass_drain(3u, &cfg), 1e-7f);
+
+    const BalanceConfig hard = balance_config_for_mode(GAME_MODE_HARDCORE);
+    ASSERT_NEAR(hard.base_drain_per_sec * 0.5f * SIM_DT_SEC,
+                enemy_harass_drain(1u, &hard), 1e-7f);
+    const BalanceConfig chill = balance_config_for_mode(GAME_MODE_CHILL);
+    ASSERT_NEAR(chill.base_drain_per_sec * 0.5f * SIM_DT_SEC,
+                enemy_harass_drain(1u, &chill), 1e-7f);
+
+    /* Reach boundary is inclusive around the player position. */
+    BalanceConfig still = balance_config_default();
+    still.enemy_approach_rate_min = 0.0f;
+    still.enemy_approach_rate_max = 0.0f;
+    Enemy enemies[MAX_ENEMIES];
+    memset(enemies, 0, sizeof enemies);
+    enemies[0].x = 1.0f + still.enemy_reach_radius;
+    enemies[0].z = 0.0f;
+    enemies[0].alive = 1u;
+    EnemyTickResult r = enemy_update(enemies, 1u, 100.0f, 0.0f, 0, &still,
+                                     1.0f, 0.0f);
+    ASSERT_EQ_U32(1u, r.harass_count);
+
+    enemies[0].x = 1.0f + still.enemy_reach_radius + 0.001f;
+    r = enemy_update(enemies, 1u, 100.0f, 0.0f, 0, &still, 1.0f, 0.0f);
+    ASSERT_EQ_U32(0u, r.harass_count);
+
+    enemies[0].x = 1.0f;
+    enemies[0].alive = 0u;
+    r = enemy_update(enemies, 1u, 100.0f, 0.0f, 0, &still, 1.0f, 0.0f);
+    ASSERT_EQ_U32(0u, r.harass_count);
+}
+
+TEST(test_sim_tick_enemy_harass_drains_extra_fuel_and_can_end_session) {
+    ElephantState near_es, far_es;
+    GoldfishContext near_gc, far_gc;
+    elephant_state_init(&near_es, 0x5EED1234u);
+    elephant_state_init(&far_es, 0x5EED1234u);
+    goldfish_ctx_init(&near_gc);
+    goldfish_ctx_init(&far_gc);
+    clear_props(&near_es);
+    clear_props(&far_es);
+
+    /* Player outside the campfire light; one shadow within reach vs far. */
+    near_gc.player.pos_x = 25.0f;
+    far_gc.player.pos_x = 25.0f;
+    set_one_enemy(&near_es, 25.0f, 0.0f);
+    set_one_enemy(&far_es, 25.0f, 20.0f);
+    near_es.campfire_fuel = 50.0f;
+    far_es.campfire_fuel = 50.0f;
+
+    SimInput in;
+    memset(&in, 0, sizeof in);
+    sim_tick(&near_es, &near_gc, &in);
+    sim_tick(&far_es, &far_gc, &in);
+    const f32 extra = enemy_harass_drain(1u, &near_es.balance);
+    ASSERT_TRUE(extra > 0.0f);
+    ASSERT_TRUE(near_es.campfire_fuel < far_es.campfire_fuel);
+    ASSERT_NEAR(extra, far_es.campfire_fuel - near_es.campfire_fuel, 1e-4f);
+    ASSERT_NEAR(50.0f - near_es.balance.base_drain_per_sec * SIM_DT_SEC - extra,
+                near_es.campfire_fuel, 1e-4f);
+
+    /* At the threshold, harassment flips surviving into game over. */
+    ElephantState near2, far2;
+    GoldfishContext near2_gc, far2_gc;
+    elephant_state_init(&near2, 0x5EED1234u);
+    elephant_state_init(&far2, 0x5EED1234u);
+    goldfish_ctx_init(&near2_gc);
+    goldfish_ctx_init(&far2_gc);
+    clear_props(&near2);
+    clear_props(&far2);
+    near2_gc.player.pos_x = 25.0f;
+    far2_gc.player.pos_x = 25.0f;
+    set_one_enemy(&near2, 25.0f, 0.0f);
+    set_one_enemy(&far2, 25.0f, 20.0f);
+    const f32 threshold = near2.balance.base_drain_per_sec * SIM_DT_SEC * 1.2f;
+    near2.campfire_fuel = threshold;
+    far2.campfire_fuel = threshold;
+    sim_tick(&near2, &near2_gc, &in);
+    sim_tick(&far2, &far2_gc, &in);
+    ASSERT_EQ_F(0.0f, near2.campfire_fuel);
+    ASSERT_EQ_U32((u32)GAME_SCREEN_GAME_OVER, near2_gc.flow.screen);
+    ASSERT_TRUE(far2.campfire_fuel > 0.0f);
+    ASSERT_EQ_U32((u32)GAME_SCREEN_PLAYING, far2_gc.flow.screen);
+}
+
 void nf_suite_m4_shadows_audio_run(void) {
     printf("\n[suite] M4 shadows & audio\n");
     RUN_TEST(test_enemy_spawn_deterministic_and_outside_light);
@@ -967,6 +1155,8 @@ void nf_suite_m4_shadows_audio_run(void) {
     RUN_TEST(test_enemy_spawn_apply_writes_only_enemy_fields);
     RUN_TEST(test_enemy_approach_rate_endpoints_and_monotonicity);
     RUN_TEST(test_enemy_light_repel_and_destroy_modes);
+    RUN_TEST(test_enemy_grid_movement_axis_aligned_and_targets_player);
+    RUN_TEST(test_enemy_grid_junction_favors_forward_and_avoids_reversal);
     RUN_TEST(test_sim_stoke_repels_enemy_same_tick);
     RUN_TEST(test_contact_only_at_fuel_min_and_reach_boundary_inclusive);
     RUN_TEST(test_sc013_session_ends_within_worst_case_and_freezes);
@@ -983,4 +1173,6 @@ void nf_suite_m4_shadows_audio_run(void) {
     RUN_TEST(test_audio_pickup_stoke_emit_only_on_success);
     RUN_TEST(test_audio_stoke_event_precedes_same_tick_audio_update_cue);
     RUN_TEST(test_sim_tick_audio_updates_and_destroyed_enemy_hidden);
+    RUN_TEST(test_enemy_harass_drain_amount_and_reach_boundary);
+    RUN_TEST(test_sim_tick_enemy_harass_drains_extra_fuel_and_can_end_session);
 }

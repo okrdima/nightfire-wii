@@ -1,5 +1,8 @@
 /* enemy.c — deterministic enemy spawn, fuel-scaled approach, light/flashlight
  * interactions and session-end contact (M4, FR-022..FR-024, research D2–D6).
+ *
+ * Movement follows a Pac-Man style: axis-aligned grid movement with direction
+ * changes at junctions. Repulsion is applied to the predicted position.
  */
 #include "enemy.h"
 
@@ -13,6 +16,8 @@
 
 #define NF_ENEMY_TWO_PI 6.28318530717958647692f
 #define NF_ENEMY_SPAWN_SALT 0x454E454Du /* "ENEM" domain separation */
+#define ENEMY_GRID_SIZE 2.0f
+#define ENEMY_HARASS_DRAIN_FACTOR 0.5f /* fraction of base drain per enemy */
 
 f32 enemy_approach_rate(f32 fuel, const BalanceConfig *cfg) {
     if (cfg == 0)
@@ -67,9 +72,17 @@ u32 enemy_spawn_generate(Enemy out[MAX_ENEMIES], u32 world_seed,
         out[i].x = cosf(angle) * r;
         out[i].z = sinf(angle) * r;
         out[i].approach_rate = 0.0f;
+        out[i].dir = ENEMY_DIR_NONE;
         out[i].alive = 1u;
     }
     return want;
+}
+
+f32 enemy_harass_drain(u32 harass_count, const BalanceConfig *cfg) {
+    if (cfg == 0 || harass_count == 0u)
+        return 0.0f;
+    return (f32)harass_count * cfg->base_drain_per_sec *
+           ENEMY_HARASS_DRAIN_FACTOR * SIM_DT_SEC;
 }
 
 void enemy_spawn_apply(struct ElephantState *es) {
@@ -84,10 +97,12 @@ void enemy_spawn_apply(struct ElephantState *es) {
 EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                              f32 fuel, f32 light_radius,
                              const FlashlightCone *flashlight,
-                             const BalanceConfig *cfg) {
+                             const BalanceConfig *cfg,
+                             f32 player_x, f32 player_z) {
     EnemyTickResult res;
     res.contact = 0u;
     res.alive_count = 0u;
+    res.harass_count = 0u;
     if (enemies == 0 || cfg == 0)
         return res;
 
@@ -105,40 +120,80 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
     const f32 reach = cfg->enemy_reach_radius;
     const f32 reach2 = reach * reach;
 
+    const f32 dx[] = { 0.0f, 0.0f, 0.0f, 1.0f, -1.0f }; // NONE, N, S, E, W
+    const f32 dz[] = { 0.0f, 1.0f, -1.0f, 0.0f, 0.0f };
+
     for (u32 i = 0u; i < count; i++) {
         Enemy *e = &enemies[i];
         if (!e->alive)
             continue;
 
-        const f32 sx = e->x;
-        const f32 sz = e->z;
         e->approach_rate = rate;
 
-        /* 1. Approach the campfire origin (never overshoot). */
-        f32 p0x = sx;
-        f32 p0z = sz;
-        const f32 sd2 = sx * sx + sz * sz;
-        if (sd2 > 0.0f) {
-            const f32 sd = sqrtf(sd2);
-            if (approach_step >= sd) {
-                p0x = 0.0f;
-                p0z = 0.0f;
+        /* 1. Determine/Update Direction (Pac-Man style). An unset direction
+         *    picks the axis that closes on the player; later direction changes
+         *    only happen at grid junctions below. */
+        if (e->dir == ENEMY_DIR_NONE) {
+            const f32 to_px = player_x - e->x;
+            const f32 to_pz = player_z - e->z;
+            if (fabsf(to_px) > fabsf(to_pz)) {
+                e->dir = (to_px > 0.0f) ? ENEMY_DIR_EAST : ENEMY_DIR_WEST;
             } else {
-                p0x = sx - (sx / sd) * approach_step;
-                p0z = sz - (sz / sd) * approach_step;
+                e->dir = (to_pz >= 0.0f) ? ENEMY_DIR_NORTH : ENEMY_DIR_SOUTH;
             }
         }
 
-        /* 2. Flashlight candidate: test the start-of-tick position, push P0
-         *    directly away from the flashlight origin (cone.dir fallback if
-         *    the enemy is exactly at the origin). */
+        /* 2. Predicted position (movement). */
+        f32 nx = e->x + dx[e->dir] * approach_step;
+        f32 nz = e->z + dz[e->dir] * approach_step;
+
+        /* 3. Junction decision (on predicted position). */
+        if ((floorf(e->x / ENEMY_GRID_SIZE) != floorf(nx / ENEMY_GRID_SIZE)) ||
+            (floorf(e->z / ENEMY_GRID_SIZE) != floorf(nz / ENEMY_GRID_SIZE))) {
+            u8 best_dir = e->dir;
+            const u8 opposite =
+                (e->dir == ENEMY_DIR_NORTH) ? ENEMY_DIR_SOUTH :
+                (e->dir == ENEMY_DIR_SOUTH) ? ENEMY_DIR_NORTH :
+                (e->dir == ENEMY_DIR_EAST)  ? ENEMY_DIR_WEST  :
+                                              ENEMY_DIR_EAST;
+            f32 min_dist_sq;
+
+            /* Establish current direction as the baseline for 'favoring'. */
+            f32 cur_test_nx = nx + dx[e->dir] * 0.5f;
+            f32 cur_test_nz = nz + dz[e->dir] * 0.5f;
+            f32 cur_dx = cur_test_nx - player_x;
+            f32 cur_dz = cur_test_nz - player_z;
+            min_dist_sq = cur_dx * cur_dx + cur_dz * cur_dz;
+
+            for (u8 d = 1u; d <= 4u; d++) {
+                if (d == opposite || d == e->dir) continue;
+
+                f32 test_nx = nx + dx[d] * 0.5f;
+                f32 test_nz = nz + dz[d] * 0.5f;
+                f32 test_dx = test_nx - player_x;
+                f32 test_dz = test_nz - player_z;
+                f32 dist_sq = test_dx * test_dx + test_dz * test_dz;
+
+                /* Use a small epsilon to ensure we only change if significantly better. */
+                if (dist_sq < min_dist_sq - 0.001f) {
+                    min_dist_sq = dist_sq;
+                    best_dir = d;
+                }
+            }
+            e->dir = best_dir;
+            // Re-calculate predicted position with new direction
+            nx = e->x + dx[e->dir] * approach_step;
+            nz = e->z + dz[e->dir] * approach_step;
+        }
+
+        /* 4. Repulsion (on predicted position). */
         bool has_f = false;
         f32 fx = 0.0f;
         f32 fz = 0.0f;
         if (flashlight != 0 && flashlight->active &&
-            flashlight_contains(flashlight, sx, sz)) {
-            f32 ox = sx - flashlight->origin_x;
-            f32 oz = sz - flashlight->origin_z;
+            flashlight_contains(flashlight, nx, nz)) {
+            f32 ox = nx - flashlight->origin_x;
+            f32 oz = nz - flashlight->origin_z;
             const f32 om2 = ox * ox + oz * oz;
             if (om2 > 1e-12f) {
                 const f32 om = sqrtf(om2);
@@ -148,18 +203,17 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                 ox = flashlight->dir_x;
                 oz = flashlight->dir_z;
             }
-            fx = p0x + ox * flashlight_step;
-            fz = p0z + oz * flashlight_step;
+            fx = nx + ox * flashlight_step;
+            fz = nz + oz * flashlight_step;
             has_f = true;
         }
 
-        /* 3. Light candidate: tested on the approach-only base P0. Destroy
-         *    mode takes precedence over any flashlight effect. */
+        /* 5. Light repulsion/destruction (on predicted position). */
         bool has_l = false;
         f32 lx = 0.0f;
         f32 lz = 0.0f;
         if (light_on) {
-            const f32 pd2 = p0x * p0x + p0z * p0z;
+            const f32 pd2 = nx * nx + nz * nz;
             if (pd2 < light_r * light_r) {
                 if (destroy) {
                     e->alive = 0u;
@@ -169,8 +223,8 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                 }
                 const f32 pd = sqrtf(pd2);
                 if (pd > 0.0f) {
-                    lx = (p0x / pd) * light_r;
-                    lz = (p0z / pd) * light_r;
+                    lx = (nx / pd) * light_r;
+                    lz = (nz / pd) * light_r;
                 } else {
                     lx = light_r;
                     lz = 0.0f;
@@ -179,43 +233,39 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
             }
         }
 
-        /* 4. Composition (D6): max effect wins; tie favors campfire light.
-         *    Candidates are never summed. */
-        f32 nx = p0x;
-        f32 nz = p0z;
+        /* 6. Composition (combine predicted and repelled). */
+        f32 final_x = nx;
+        f32 final_z = nz;
         if (has_l && has_f) {
             const f32 dl2 = lx * lx + lz * lz;
             const f32 df2 = fx * fx + fz * fz;
             if (dl2 >= df2) {
-                nx = lx;
-                nz = lz;
+                final_x = lx; final_z = lz;
             } else {
-                nx = fx;
-                nz = fz;
+                final_x = fx; final_z = fz;
             }
         } else if (has_l) {
-            nx = lx;
-            nz = lz;
+            final_x = lx; final_z = lz;
         } else if (has_f) {
-            nx = fx;
-            nz = fz;
+            final_x = fx; final_z = fz;
         }
 
-        /* 5. World clamp. */
-        if (nx > half)
-            nx = half;
-        else if (nx < -half)
-            nx = -half;
-        if (nz > half)
-            nz = half;
-        else if (nz < -half)
-            nz = -half;
-        e->x = nx;
-        e->z = nz;
+        /* 7. World clamp. */
+        if (final_x > half) final_x = half; else if (final_x < -half) final_x = -half;
+        if (final_z > half) final_z = half; else if (final_z < -half) final_z = -half;
+        e->x = final_x;
+        e->z = final_z;
 
-        /* 6. Session-end contact: fuel_min and inside reach radius. */
-        if (fuel <= cfg->fuel_min && nx * nx + nz * nz <= reach2)
+        /* 8. Contact detection (on current (final) position). */
+        if (fuel <= cfg->fuel_min && e->x * e->x + e->z * e->z <= reach2)
             res.contact = 1u;
+
+        /* 9. Harass detection: enemy within reach of the player siphons fuel
+         *    in sim_tick (PRD §2 "otherwise draining fuel faster"). */
+        const f32 pdx = e->x - player_x;
+        const f32 pdz = e->z - player_z;
+        if (pdx * pdx + pdz * pdz <= reach2)
+            res.harass_count++;
     }
 
     for (u32 i = 0u; i < count; i++) {

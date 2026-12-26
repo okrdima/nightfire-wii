@@ -68,7 +68,7 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_F(0.35f, cfg.spark_spawn_radius);
     ASSERT_EQ_F(0.30f, cfg.spark_spawn_y);
     /* M4 enemy threat tunables. */
-    ASSERT_EQ_U32(5u, cfg.enemy_count);
+    ASSERT_EQ_U32(3u, cfg.enemy_count);
     ASSERT_EQ_F(20.0f, cfg.enemy_spawn_min_radius);
     ASSERT_EQ_F(28.0f, cfg.enemy_spawn_max_radius);
     ASSERT_EQ_F(0.15f, cfg.enemy_approach_rate_min);

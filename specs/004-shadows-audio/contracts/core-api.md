@@ -21,17 +21,24 @@ mutable globals, no wall-clock, deterministic outputs.
 
 #define ENEMY_LIGHT_MODE_REPEL   0u
 #define ENEMY_LIGHT_MODE_DESTROY 1u
+#define ENEMY_DIR_NONE  0u
+#define ENEMY_DIR_NORTH 1u
+#define ENEMY_DIR_SOUTH 2u
+#define ENEMY_DIR_EAST  3u
+#define ENEMY_DIR_WEST  4u
 
 typedef struct Enemy {
     f32 x, z;
     f32 approach_rate;
+    u8  dir;           /* current grid direction */
     u8  alive;
-    u8  pad[3];
+    u8  pad[2];
 } Enemy;
 
 typedef struct EnemyTickResult {
     u8  contact;       /* 1 if any alive enemy is within reach at fuel<=fuel_min */
     u32 alive_count;
+    u32 harass_count;  /* alive enemies within reach of the player after step */
 } EnemyTickResult;
 
 /* Pure linear fuel→rate map (FR-023): rate_min at fuel_max, rate_max at
@@ -52,11 +59,18 @@ u32 enemy_spawn_generate(Enemy out[MAX_ENEMIES], u32 world_seed,
 void enemy_spawn_apply(struct ElephantState *es);
 
 /* Pure per-tick enemy step (FR-022/023/024 + composition D6). Mutates the
- * provided enemies[0..enemy_count) array only; no globals. */
+ * provided enemies[0..enemy_count) array only; no globals. Movement is
+ * axis-aligned on a 2.0-unit grid with junction decisions toward the player;
+ * `player_x`/`player_z` drive direction choice and harassment reach. */
 EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                              f32 fuel, f32 light_radius,
                              const FlashlightCone *flashlight,
-                             const BalanceConfig *cfg);
+                             const BalanceConfig *cfg,
+                             f32 player_x, f32 player_z);
+
+/* Per-tick fuel drain added by nearby shadows (PRD §2): each harassing
+ * enemy adds 0.5 * cfg->base_drain_per_sec * SIM_DT_SEC. Pure. */
+f32 enemy_harass_drain(u32 harass_count, const BalanceConfig *cfg);
 
 #endif
 ```
@@ -68,6 +82,11 @@ Invariants (test-pinned):
   `MAX_VISIBLE - 1`.
 - `enemy_approach_rate(fuel_a) >= enemy_approach_rate(fuel_b)` whenever
   `fuel_a < fuel_b`; endpoints equal `*_max` / `*_min`.
+- `harass_count` counts alive enemies with final distance to `(player_x,
+  player_z)` `<= enemy_reach_radius` (inclusive); dead enemies never harass.
+- `sim_tick()` subtracts `enemy_harass_drain(harass_count, cfg)` from
+  `campfire_fuel` (clamped to `[fuel_min, fuel_max]`) when the session is not
+  over, so shadows provide a real fuel-drain consequence before contact.
 - No function writes `GoldfishContext` or `ElephantState` fields other than
   the documented enemy fields.
 
@@ -182,6 +201,7 @@ Order after M4:
 
 ```
 1.  elephant_state_tick()
+1a. wood_respawn_tick(es) (inactive prop timers count down; deterministic)
 1b. campfire_light = campfire_light_from_fuel(post-tick fuel)
 2.  input_history push
 3.  player movement (carry penalty) + aim
@@ -192,8 +212,11 @@ Order after M4:
     if (!gc->session_over) {
         EnemyTickResult r = enemy_update(es->enemies, es->enemy_count,
                                          fuel, campfire_light.radius,
-                                         &cone, cfg);
+                                         &cone, cfg, px, pz);
         if (r.contact) gc->session_over = 1u;
+        else if (r.harass_count > 0) fuel = clamp(fuel -
+             enemy_harass_drain(r.harass_count, cfg), fuel_min, fuel_max);
+        if (fuel changed) campfire_light = campfire_light_from_fuel(fuel, cfg);
     }
 3g. audio_update(es, gc)
 4.  visible set: player id 0 + alive enemies ids 1..enemy_count (cap MAX_VISIBLE)

@@ -21,6 +21,10 @@
 #define WOOD_KIND_BRANCH 0u
 #define WOOD_KIND_LOG 1u
 
+/* Picked props respawn at their original spot after this many simulation
+ * ticks (3 s at 60 Hz; fits the one-byte StaticProp respawn timer). */
+#define WOOD_RESPAWN_TICKS (3u * (u32)TICK_HZ)
+
 /* Pick up the nearest active prop within pickup_range (inclusive boundary:
  * dist^2 <= pickup_range^2; lowest index wins ties). Rejected when
  * carried_count >= min(carry_limit, MAX_CARRIED). On success the prop's
@@ -28,6 +32,11 @@
  * campfire_fuel is untouched. Returns 1 on pickup, 0 otherwise. */
 u32 wood_pickup(ElephantState *es, GoldfishContext *gc, f32 player_x,
                 f32 player_z);
+
+/* Advance respawn timers for inactive props once per playing tick. When a
+ * timer reaches zero the prop becomes active again at its original x/z/kind.
+ * Returns the number of props respawned this tick. Deterministic. */
+u32 wood_respawn_tick(ElephantState *es);
 
 /* Stoke the campfire when the player is within stoke_range (inclusive) and
  * at least one prop is carried. Consumes one carried prop (LIFO): a branch

@@ -14,9 +14,10 @@
 #define MAX_PROPS 64
 
 typedef struct StaticProp {
-    f32 x, z;      /* world position on the ground plane (y = 0) */
-    u16 kind;      /* 0 = branch, 1 = log (M3 semantics); M1: 0  */
-    u8 active;     /* 1 = present in world; M1: 0                */
+    f32 x, z;          /* world position on the ground plane (y = 0) */
+    u16 kind;          /* 0 = branch, 1 = log (M3 semantics); M1: 0  */
+    u8 active;         /* 1 = present in world; M1: 0                */
+    u8 respawn_timer;  /* ticks until picked prop returns (0 = none) */
 } StaticProp;
 
 typedef struct ElephantState {

@@ -46,7 +46,7 @@ typedef struct BalanceConfig {
     f32 spark_spawn_radius;         /* 0.35f  horizontal jitter   */
     f32 spark_spawn_y;              /* 0.30f  spawn height        */
     /* M4 enemy threat tunables (FR-022/FR-023, research D10). */
-    u32 enemy_count;                /* 5      desired enemies     */
+    u32 enemy_count;                /* 3      desired enemies     */
     f32 enemy_spawn_min_radius;     /* 20.0f  inner annulus       */
     f32 enemy_spawn_max_radius;     /* 28.0f  outer annulus       */
     f32 enemy_approach_rate_min;    /* 0.15f  units/sec at fuel_max */

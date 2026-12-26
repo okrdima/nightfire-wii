@@ -123,7 +123,7 @@ TEST(test_mode_tunables_change_drain_and_enemies) {
     start_playing(&es_c, &gc_c, GAME_MODE_CHILL, 7u);
     start_playing(&es_h, &gc_h, GAME_MODE_HARDCORE, 7u);
 
-    ASSERT_EQ_U32(5u, es_s.enemy_count);
+    ASSERT_EQ_U32(3u, es_s.enemy_count);
     ASSERT_EQ_U32(0u, es_c.enemy_count);
     ASSERT_EQ_U32(8u, es_h.enemy_count);
 
@@ -285,7 +285,7 @@ TEST(test_start_session_preserves_seed_and_best_times) {
     ASSERT_EQ_INT(GAME_MODE_SURVIVAL, (int)es.mode);
     ASSERT_EQ_U32(GAME_SCREEN_PLAYING, gc.flow.screen);
     ASSERT_EQ_U32(0u, gc.flow.mode_index);
-    ASSERT_EQ_U32(5u, es.enemy_count);
+    ASSERT_EQ_U32(3u, es.enemy_count);
     const f32 expected_best[GAME_MODE_COUNT] = { 12.5f, 88.25f, 4.75f };
     ASSERT_MEM_EQ(&expected_best[0], es.best_times, sizeof es.best_times);
 }
