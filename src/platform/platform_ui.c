@@ -167,6 +167,43 @@ void platform_ui_panel(int x, int y, int w, int h, u32 fill, u32 border)
                border);
 }
 
+void platform_ui_solid_rect(int x, int y, int w, int h, u32 color)
+{
+    if (!s_ready || w <= 0 || h <= 0)
+        return;
+
+    ensure_bound(PLATFORM_TEX_WHITE);
+    quad_solid((f32)x, (f32)y, (f32)w, (f32)h, color);
+}
+
+/* M9 shared ember-lit skin: dark panel fill, warm edge (UI_ACCENT when
+ * selected, UI_PANEL_EDGE otherwise), 2 px inner top accent strip and small
+ * bottom-corner ticks drawn as solid white-texture quads in the same pass. */
+void platform_ui_ember_panel(int x, int y, int w, int h, bool selected)
+{
+    u32 panel;
+    u32 edge;
+    u32 accent;
+    u32 line;
+
+    if (!s_ready || w <= 0 || h <= 0)
+        return;
+
+    panel = visual_color(VISUAL_ROLE_UI_PANEL);
+    edge = visual_color(VISUAL_ROLE_UI_PANEL_EDGE);
+    accent = visual_color(VISUAL_ROLE_UI_ACCENT);
+    line = selected ? accent : edge;
+
+    platform_ui_panel(x, y, w, h, panel, line);
+
+    if (w > 10 && h > 8) {
+        ensure_bound(PLATFORM_TEX_WHITE);
+        quad_solid((f32)(x + 2), (f32)(y + 1), (f32)(w - 4), 2.0f, line);
+        quad_solid((f32)(x + 2), (f32)(y + h - 3), 6.0f, 2.0f, line);
+        quad_solid((f32)(x + w - 8), (f32)(y + h - 3), 6.0f, 2.0f, line);
+    }
+}
+
 void platform_ui_bar(int x, int y, int w, int h, f32 t, u32 track, u32 fill)
 {
     if (!s_ready || w <= 0 || h <= 0)
