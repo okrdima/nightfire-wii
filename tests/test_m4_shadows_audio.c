@@ -8,6 +8,7 @@
  * derived audio bed intensities.
  */
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "test_harness.h"
@@ -60,6 +61,18 @@ static u32 count_cue_in_ring(const GoldfishContext *gc, u32 cue) {
             c++;
     }
     return c;
+}
+
+/* ---- M9 shape pin: EnemyTickResult -------------------------------------- */
+
+TEST(test_enemy_tick_result_layout) {
+    ASSERT_EQ_INT(16, (int)sizeof(EnemyTickResult));
+    ASSERT_EQ_INT(0, (int)offsetof(EnemyTickResult, alive_count));
+    ASSERT_EQ_INT(4, (int)offsetof(EnemyTickResult, harass_count));
+    ASSERT_EQ_INT(8, (int)offsetof(EnemyTickResult, catch_slot));
+    ASSERT_EQ_INT(12, (int)offsetof(EnemyTickResult, contact));
+    ASSERT_EQ_INT(13, (int)offsetof(EnemyTickResult, player_catch));
+    ASSERT_EQ_INT(14, (int)offsetof(EnemyTickResult, pad));
 }
 
 /* ---- US1 / FR-022: seeded enemy spawn ----------------------------------- */
@@ -1149,6 +1162,7 @@ TEST(test_sim_tick_enemy_harass_drains_extra_fuel_and_can_end_session) {
 
 void nf_suite_m4_shadows_audio_run(void) {
     printf("\n[suite] M4 shadows & audio\n");
+    RUN_TEST(test_enemy_tick_result_layout);
     RUN_TEST(test_enemy_spawn_deterministic_and_outside_light);
     RUN_TEST(test_enemy_spawn_tunables_capacity_and_clamps);
     RUN_TEST(test_elephant_state_init_spawns_seeded_enemies);

@@ -74,23 +74,27 @@ TEST(test_mode_presets_and_metadata) {
     ASSERT_MEM_EQ(&base, &survival, sizeof base);
 
     const BalanceConfig chill = balance_config_for_mode(GAME_MODE_CHILL);
-    ASSERT_EQ_F(0.5f, chill.base_drain_per_sec);
-    ASSERT_EQ_F(0.025f, chill.difficulty_factor);
+    ASSERT_EQ_F(0.40f, chill.base_drain_per_sec);
+    ASSERT_EQ_F(0.020f, chill.difficulty_factor);
     ASSERT_EQ_U32(0u, chill.enemy_count);
     ASSERT_EQ_F(base.player_speed_units_per_sec,
                 chill.player_speed_units_per_sec);
     ASSERT_EQ_F(base.enemy_approach_rate_min, chill.enemy_approach_rate_min);
     ASSERT_EQ_F(base.enemy_approach_rate_max, chill.enemy_approach_rate_max);
     ASSERT_EQ_U32(base.dash_cooldown_ticks, chill.dash_cooldown_ticks);
+    ASSERT_EQ_U32(base.theft_protection_ticks, chill.theft_protection_ticks);
+    ASSERT_EQ_U32(base.feedback_flash_ticks, chill.feedback_flash_ticks);
 
     const BalanceConfig hard = balance_config_for_mode(GAME_MODE_HARDCORE);
-    ASSERT_EQ_F(1.5f, hard.base_drain_per_sec);
-    ASSERT_EQ_F(0.075f, hard.difficulty_factor);
-    ASSERT_EQ_U32(8u, hard.enemy_count);
-    ASSERT_EQ_F(0.25f, hard.enemy_approach_rate_min);
-    ASSERT_EQ_F(2.5f, hard.enemy_approach_rate_max);
+    ASSERT_EQ_F(1.60f, hard.base_drain_per_sec);
+    ASSERT_EQ_F(0.090f, hard.difficulty_factor);
+    ASSERT_EQ_U32(10u, hard.enemy_count);
+    ASSERT_EQ_F(0.35f, hard.enemy_approach_rate_min);
+    ASSERT_EQ_F(2.80f, hard.enemy_approach_rate_max);
     ASSERT_EQ_F(base.fuel_start, hard.fuel_start);
     ASSERT_EQ_F(base.swing_accel_threshold_g, hard.swing_accel_threshold_g);
+    ASSERT_EQ_U32(base.theft_protection_ticks, hard.theft_protection_ticks);
+    ASSERT_EQ_U32(base.feedback_flash_ticks, hard.feedback_flash_ticks);
 
     /* Invalid mode resolves to the Survival preset. */
     const BalanceConfig invalid = balance_config_for_mode((GameMode)99);
@@ -123,9 +127,9 @@ TEST(test_mode_tunables_change_drain_and_enemies) {
     start_playing(&es_c, &gc_c, GAME_MODE_CHILL, 7u);
     start_playing(&es_h, &gc_h, GAME_MODE_HARDCORE, 7u);
 
-    ASSERT_EQ_U32(3u, es_s.enemy_count);
+    ASSERT_EQ_U32(4u, es_s.enemy_count);
     ASSERT_EQ_U32(0u, es_c.enemy_count);
-    ASSERT_EQ_U32(8u, es_h.enemy_count);
+    ASSERT_EQ_U32(10u, es_h.enemy_count);
 
     /* 60 ticks of idle simulation: Chill burns slowest, Hardcore fastest. */
     SimInput in = zero_input();
@@ -136,9 +140,9 @@ TEST(test_mode_tunables_change_drain_and_enemies) {
     }
     ASSERT_TRUE(es_c.campfire_fuel > es_s.campfire_fuel);
     ASSERT_TRUE(es_h.campfire_fuel < es_s.campfire_fuel);
-    ASSERT_NEAR(99.0f, es_s.campfire_fuel, 0.05f);
-    ASSERT_NEAR(99.5f, es_c.campfire_fuel, 0.05f);
-    ASSERT_NEAR(98.5f, es_h.campfire_fuel, 0.05f);
+    ASSERT_NEAR(99.132797f, es_s.campfire_fuel, 1e-4f);
+    ASSERT_NEAR(99.590172f, es_c.campfire_fuel, 1e-4f);
+    ASSERT_NEAR(98.355751f, es_h.campfire_fuel, 1e-4f);
 }
 
 /* ---- Boot & mode-select flow (US1, FR-037) ------------------------------ */
@@ -253,8 +257,8 @@ TEST(test_start_session_preserves_seed_and_best_times) {
     ASSERT_EQ_F(88.25f, es.best_times[GAME_MODE_CHILL]);
     ASSERT_EQ_F(4.75f, es.best_times[GAME_MODE_HARDCORE]);
     ASSERT_EQ_INT(GAME_MODE_HARDCORE, (int)es.mode);
-    ASSERT_EQ_F(1.5f, es.balance.base_drain_per_sec);
-    ASSERT_EQ_U32(8u, es.enemy_count);
+    ASSERT_EQ_F(1.60f, es.balance.base_drain_per_sec);
+    ASSERT_EQ_U32(10u, es.enemy_count);
     ASSERT_EQ_F(0.0f, es.session_time_sec);
     ASSERT_EQ_F(100.0f, es.campfire_fuel);
 
@@ -285,7 +289,7 @@ TEST(test_start_session_preserves_seed_and_best_times) {
     ASSERT_EQ_INT(GAME_MODE_SURVIVAL, (int)es.mode);
     ASSERT_EQ_U32(GAME_SCREEN_PLAYING, gc.flow.screen);
     ASSERT_EQ_U32(0u, gc.flow.mode_index);
-    ASSERT_EQ_U32(3u, es.enemy_count);
+    ASSERT_EQ_U32(4u, es.enemy_count);
     const f32 expected_best[GAME_MODE_COUNT] = { 12.5f, 88.25f, 4.75f };
     ASSERT_MEM_EQ(&expected_best[0], es.best_times, sizeof es.best_times);
 }
@@ -593,7 +597,7 @@ TEST(test_game_over_retry_and_change_mode) {
     ASSERT_EQ_INT(GAME_MODE_HARDCORE, (int)es.mode);
     ASSERT_EQ_F(0.0f, es.session_time_sec);
     ASSERT_EQ_F(100.0f, es.campfire_fuel);
-    ASSERT_EQ_U32(8u, es.enemy_count);
+    ASSERT_EQ_U32(10u, es.enemy_count);
     ASSERT_EQ_U32(0u, gc.flow.new_record);
     ASSERT_EQ_F(best, es.best_times[GAME_MODE_HARDCORE]);
 
@@ -861,8 +865,8 @@ TEST(test_dash_wired_through_sim_tick) {
     sim_tick(&es, &gc, &in);
     ASSERT_NEAR(2.0f, gc.player.pos_z, 1e-4f);
     ASSERT_EQ_F(0.0f, gc.player.pos_x);
-    /* Repelled to z=7, then one enemy_update approach step at rate 2.0 u/s. */
-    ASSERT_NEAR(7.0f - 2.0f * SIM_DT_SEC, es.enemies[0].z, 1e-3f);
+    /* Repelled to z=7, then one enemy_update approach step at rate 2.2 u/s. */
+    ASSERT_NEAR(7.0f - 2.2f * SIM_DT_SEC, es.enemies[0].z, 1e-3f);
     ASSERT_EQ_F(0.0f, es.enemies[0].x);
     ASSERT_EQ_U32(120u, gc.controls.dash_cooldown_ticks);
     ASSERT_EQ_U32(GAME_SCREEN_GAME_OVER, gc.flow.screen);

@@ -75,7 +75,25 @@ bool platform_textures_init(void)
         !tex_bytes_ok(PLATFORM_TEX_VIGNETTE_W, PLATFORM_TEX_VIGNETTE_H,
                       platform_tex_vignette_BYTES) ||
         !tex_bytes_ok(PLATFORM_TEX_FONT_W, PLATFORM_TEX_FONT_H,
-                      platform_tex_font_BYTES)) {
+                      platform_tex_font_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_PARKA_W, PLATFORM_TEX_PARKA_H,
+                      platform_tex_parka_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_TROUSER_W, PLATFORM_TEX_TROUSER_H,
+                      platform_tex_trouser_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_PACK_W, PLATFORM_TEX_PACK_H,
+                      platform_tex_pack_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_GOLEM_W, PLATFORM_TEX_GOLEM_H,
+                      platform_tex_golem_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_BARK_W, PLATFORM_TEX_BARK_H,
+                      platform_tex_bark_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_PINE_W, PLATFORM_TEX_PINE_H,
+                      platform_tex_pine_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_ASH_W, PLATFORM_TEX_ASH_H,
+                      platform_tex_ash_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_FLAME_W, PLATFORM_TEX_FLAME_H,
+                      platform_tex_flame_BYTES) ||
+        !tex_bytes_ok(PLATFORM_TEX_SMOKE_W, PLATFORM_TEX_SMOKE_H,
+                      platform_tex_smoke_BYTES)) {
         return false;
     }
 
@@ -101,6 +119,24 @@ bool platform_textures_init(void)
                   NF_TEX_DATA(platform_tex_vignette));
     tex_desc_fill(&s_tex[PLATFORM_TEX_FONT], PLATFORM_TEX_FONT_W, PLATFORM_TEX_FONT_H,
                   NF_TEX_DATA(platform_tex_font));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_PARKA], PLATFORM_TEX_PARKA_W, PLATFORM_TEX_PARKA_H,
+                  NF_TEX_DATA(platform_tex_parka));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_TROUSER], PLATFORM_TEX_TROUSER_W, PLATFORM_TEX_TROUSER_H,
+                  NF_TEX_DATA(platform_tex_trouser));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_PACK], PLATFORM_TEX_PACK_W, PLATFORM_TEX_PACK_H,
+                  NF_TEX_DATA(platform_tex_pack));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_GOLEM], PLATFORM_TEX_GOLEM_W, PLATFORM_TEX_GOLEM_H,
+                  NF_TEX_DATA(platform_tex_golem));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_BARK], PLATFORM_TEX_BARK_W, PLATFORM_TEX_BARK_H,
+                  NF_TEX_DATA(platform_tex_bark));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_PINE], PLATFORM_TEX_PINE_W, PLATFORM_TEX_PINE_H,
+                  NF_TEX_DATA(platform_tex_pine));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_ASH], PLATFORM_TEX_ASH_W, PLATFORM_TEX_ASH_H,
+                  NF_TEX_DATA(platform_tex_ash));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_FLAME], PLATFORM_TEX_FLAME_W, PLATFORM_TEX_FLAME_H,
+                  NF_TEX_DATA(platform_tex_flame));
+    tex_desc_fill(&s_tex[PLATFORM_TEX_SMOKE], PLATFORM_TEX_SMOKE_W, PLATFORM_TEX_SMOKE_H,
+                  NF_TEX_DATA(platform_tex_smoke));
 
     s_ready = true;
     return true;

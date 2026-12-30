@@ -12,18 +12,21 @@
 #include "elephant_state.h"
 #include "goldfish_ctx.h"
 
-/* M1 night palette + scene geometry (named; no magic numbers in draw code). */
-#define PLATFORM_BG_R 0x06u
-#define PLATFORM_BG_G 0x09u
-#define PLATFORM_BG_B 0x14u
+/* M1/M9 night palette + scene geometry (named; no magic numbers in draw code). */
+#define PLATFORM_BG_R 0x05u
+#define PLATFORM_BG_G 0x08u
+#define PLATFORM_BG_B 0x12u
 #define PLATFORM_BG_A 0xFFu
 
 #define PLATFORM_GROUND_HALF_EXTENT 30.0f
+/* M9 visual-only ground/backdrop extent seats ridge bases (playable bounds
+ * remain PLATFORM_GROUND_HALF_EXTENT = 30.0f). */
+#define PLATFORM_GROUND_VISUAL_HALF_EXTENT 44.0f
 #define PLATFORM_PLAYER_CUBE_SIZE   1.0f
 #define PLATFORM_PLAYER_Y           0.5f
-#define PLATFORM_CAMERA_HEIGHT      8.0f
-#define PLATFORM_CAMERA_BACK        12.0f
-#define PLATFORM_CAMERA_LOOK_Y      0.5f
+#define PLATFORM_CAMERA_HEIGHT      7.2f
+#define PLATFORM_CAMERA_BACK        10.8f
+#define PLATFORM_CAMERA_LOOK_Y      0.65f
 
 /* M2 HUD layout (contracts/platform-interface.md). */
 #define PLATFORM_HUD_X           24
@@ -82,9 +85,9 @@
 #define PLATFORM_PAUSE_PANEL_W    300
 #define PLATFORM_PAUSE_PANEL_H    240
 #define PLATFORM_GAMEOVER_PANEL_X 150
-#define PLATFORM_GAMEOVER_PANEL_Y 100
+#define PLATFORM_GAMEOVER_PANEL_Y 84
 #define PLATFORM_GAMEOVER_PANEL_W 340
-#define PLATFORM_GAMEOVER_PANEL_H 280
+#define PLATFORM_GAMEOVER_PANEL_H 312
 
 /* Records whether GRRLIB_InitSystemFont() succeeded (0). When false only the
  * debug overlay degrades; the shipping pixel UI uses the baked atlas. */

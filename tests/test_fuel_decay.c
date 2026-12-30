@@ -52,8 +52,9 @@ TEST(test_decay_600_ticks_matches_reference) {
     for (int i = 0; i < 600; i++)
         elephant_state_tick(&es);
 
-    /* US1 scenario 1 / quickstart V6: 87.50417 ± 1e-4. */
-    ASSERT_NEAR(87.50417, (double)es.campfire_fuel, 1e-4);
+    /* M9 default (0.85 + 0.035 drift) at 600 ticks is 89.7529 (M8 1.0/0.05
+     * was 87.50417); keeps the documented tolerance. */
+    ASSERT_NEAR(89.7529, (double)es.campfire_fuel, 1e-4);
     /* ...and the independently written double recurrence agrees. */
     ASSERT_NEAR(reference_fuel(600), (double)es.campfire_fuel, 1e-4);
 }
@@ -62,7 +63,10 @@ TEST(test_first_tick_drains_exactly_base_dt) {
     ElephantState es;
     elephant_state_init(&es, 7u);
     elephant_state_tick(&es);
-    const double expected = 100.0 - (double)1.0f * (double)SIM_DT_SEC;
+    const BalanceConfig cfg = balance_config_default();
+    const double expected =
+        (double)cfg.fuel_start - (double)cfg.base_drain_per_sec
+        * (double)SIM_DT_SEC;
     ASSERT_NEAR(expected, (double)es.campfire_fuel, 1e-5);
 }
 
@@ -122,8 +126,9 @@ TEST(test_first_zero_tick_matches_closed_form_root) {
     ASSERT_TRUE(zero_tick > 0);
     const double root = first_zero_root();
     ASSERT_NEAR(root, (double)zero_tick, 1.0); /* ±1 tick (SC-005) */
-    /* Sanity: the documented ~2,780-tick figure (research D1). */
-    ASSERT_TRUE(zero_tick >= 2700 && zero_tick <= 2900);
+    /* Sanity: M9 default analytic drain time ~55.1 s = ~3,308 ticks
+     * (M8 1.0/0.05 was ~2,780 ticks). */
+    ASSERT_TRUE(zero_tick >= 3250 && zero_tick <= 3350);
 }
 
 void nf_suite_fuel_decay_run(void) {

@@ -1,5 +1,5 @@
-build
-build-debug/
+build-*/
+build/
 .DS_Store
 assets/audio/incoming/
-build-capture/
+run-llm.sh

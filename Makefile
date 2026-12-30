@@ -26,7 +26,7 @@ all:
 
 clean:
 	@echo clean ...
-	@rm -fr build build-debug build-capture
+	@rm -fr build build-debug build-capture build-showcase build-m9 build-fallback
 
 else
 
@@ -87,7 +87,7 @@ $(BUILD):
 
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) build-debug build-capture
+	@rm -fr $(BUILD) build-debug build-capture build-showcase build-m9 build-fallback
 
 else
 
@@ -204,6 +204,37 @@ capture:
 	@$(MAKE) all BUILD=build-capture TARGET=nightfire_wii_capture \
 		EXTRA_CFLAGS=-DNF_CAPTURE
 
+# --- Diagnostic showcase capture build (M8, contract §6) ---------------
+# Same sources plus -DNF_CAPTURE and -DNF_CAPTURE_SHOWCASE: deterministic
+# scripted timeline plus presentation-only close-up camera windows for hero/
+# enemy/campfire turnarounds. Compiled into build-showcase/ so shipping and
+# standard capture objects are never touched.
+
+.PHONY: capture-showcase
+capture-showcase:
+	@$(MAKE) all BUILD=build-showcase TARGET=nightfire_wii_showcase \
+		EXTRA_CFLAGS="-DNF_CAPTURE -DNF_CAPTURE_SHOWCASE"
+
+# --- Diagnostic M9 capture build (M9, contract §8) ----------------------
+# Same sources plus -DNF_CAPTURE and -DNF_CAPTURE_M9: extended pure
+# tick->input evidence timeline. Compiled into build-m9/ so shipping/capture
+# objects are never touched.
+
+.PHONY: capture-m9
+capture-m9:
+	@$(MAKE) all BUILD=build-m9 TARGET=nightfire_wii_m9 \
+		EXTRA_CFLAGS="-DNF_CAPTURE -DNF_CAPTURE_M9"
+
+# --- Diagnostic forced-fallback capture build (M9, contract §8) ---------
+# Same sources plus -DNF_CAPTURE and -DNF_FORCE_FALLBACK: deterministically
+# takes the existing primitive fallback path (textures/UI/font unavailable).
+# Compiled into build-fallback/ so shipping/capture objects are never touched.
+
+.PHONY: capture-fallback
+capture-fallback:
+	@$(MAKE) all BUILD=build-fallback TARGET=nightfire_wii_fallback \
+		EXTRA_CFLAGS="-DNF_CAPTURE -DNF_FORCE_FALLBACK"
+
 .PHONY: help
 help:
 	@echo "Night Fire Wii build targets:"
@@ -213,9 +244,15 @@ help:
 	@echo "                   the on-screen WPAD input diagnostic overlay"
 	@echo "  capture          cross-compile build-capture/nightfire_wii_capture.dol with"
 	@echo "                   the deterministic scripted-input timeline (-DNF_CAPTURE)"
+	@echo "  capture-showcase cross-compile build-showcase/nightfire_wii_showcase.dol with"
+	@echo "                   scripted input + close-up camera windows (-DNF_CAPTURE_SHOWCASE)"
+	@echo "  capture-m9       cross-compile build-m9/nightfire_wii_m9.dol with the"
+	@echo "                   extended M9 evidence timeline (-DNF_CAPTURE -DNF_CAPTURE_M9)"
+	@echo "  capture-fallback cross-compile build-fallback/nightfire_wii_fallback.dol with"
+	@echo "                   forced primitive fallback (-DNF_CAPTURE -DNF_FORCE_FALLBACK)"
 	@echo "  test             build + run host unit tests with clang (no devkitPro needed)"
 	@echo "  pcm              regenerate src/platform/platform_audio_pcm.h from assets/audio/ WAVs"
 	@echo "  textures         regenerate src/platform/platform_textures_data.h (offline baker)"
 	@echo "  check-boundary   grep guards: core purity, no heap, no nondeterminism"
-	@echo "  clean            remove build/ entirely"
+	@echo "  clean            remove build*/ entirely (including build-m9/build-fallback)"
 	@echo "  help             print this table"

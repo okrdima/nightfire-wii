@@ -22,6 +22,17 @@ typedef enum PlatformTexture {
     PLATFORM_TEX_GLOW,
     PLATFORM_TEX_VIGNETTE,
     PLATFORM_TEX_FONT,
+    /* M8 additions (Stage 1 hero + golem tiles). */
+    PLATFORM_TEX_PARKA,
+    PLATFORM_TEX_TROUSER,
+    PLATFORM_TEX_PACK,
+    PLATFORM_TEX_GOLEM,
+    /* M8 additions (Stage 2 environment + campfire tiles). */
+    PLATFORM_TEX_BARK,
+    PLATFORM_TEX_PINE,
+    PLATFORM_TEX_ASH,
+    PLATFORM_TEX_FLAME,
+    PLATFORM_TEX_SMOKE,
     PLATFORM_TEX_COUNT
 } PlatformTexture;
 

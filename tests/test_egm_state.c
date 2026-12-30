@@ -12,6 +12,7 @@
 #include "campfire_light.h"
 #include "core_types.h"
 #include "elephant_state.h"
+#include "enemy.h"
 #include "goldfish_ctx.h"
 #include "prop_scatter.h"
 #include "rng.h"
@@ -41,8 +42,8 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_F(100.0f, cfg.fuel_start);
     ASSERT_EQ_F(0.0f, cfg.fuel_min);
     ASSERT_EQ_F(100.0f, cfg.fuel_max);
-    ASSERT_EQ_F(1.0f, cfg.base_drain_per_sec);
-    ASSERT_EQ_F(0.05f, cfg.difficulty_factor);
+    ASSERT_EQ_F(0.85f, cfg.base_drain_per_sec);
+    ASSERT_EQ_F(0.035f, cfg.difficulty_factor);
     ASSERT_EQ_F(18.0f, cfg.campfire_light_radius_max);
     ASSERT_EQ_F(1.0f, cfg.campfire_light_intensity_max);
     ASSERT_EQ_INT(3, cfg.carry_limit);
@@ -67,12 +68,12 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_F(9.0f, cfg.spark_gravity);
     ASSERT_EQ_F(0.35f, cfg.spark_spawn_radius);
     ASSERT_EQ_F(0.30f, cfg.spark_spawn_y);
-    /* M4 enemy threat tunables. */
-    ASSERT_EQ_U32(3u, cfg.enemy_count);
+    /* M4 enemy threat tunables (M9 retuned defaults). */
+    ASSERT_EQ_U32(4u, cfg.enemy_count);
     ASSERT_EQ_F(20.0f, cfg.enemy_spawn_min_radius);
     ASSERT_EQ_F(28.0f, cfg.enemy_spawn_max_radius);
-    ASSERT_EQ_F(0.15f, cfg.enemy_approach_rate_min);
-    ASSERT_EQ_F(2.0f, cfg.enemy_approach_rate_max);
+    ASSERT_EQ_F(0.20f, cfg.enemy_approach_rate_min);
+    ASSERT_EQ_F(2.20f, cfg.enemy_approach_rate_max);
     ASSERT_EQ_F(1.5f, cfg.enemy_reach_radius);
     ASSERT_EQ_U32(0u, cfg.enemy_light_mode);
     ASSERT_EQ_F(60.0f, cfg.enemy_worst_case_sec);
@@ -94,6 +95,9 @@ TEST(test_balance_config_defaults) {
     ASSERT_EQ_U32(120u, cfg.dash_cooldown_ticks);
     ASSERT_EQ_F(1.6f, cfg.swing_accel_threshold_g);
     ASSERT_EQ_U32(18u, cfg.swing_debounce_ticks);
+    /* M9 tunables appended after swing_debounce_ticks. */
+    ASSERT_EQ_U32(120u, cfg.theft_protection_ticks);
+    ASSERT_EQ_U32(30u, cfg.feedback_flash_ticks);
 }
 
 TEST(test_balance_config_validation_invariants) {
@@ -197,10 +201,14 @@ TEST(test_elephant_state_seeds_valid_distinct_stable) {
 
 TEST(test_elephant_state_size_layout) {
     /* Exact layout pin: no padding surprises and no room for extra fields.
-     * M6: M4's 1232 + mode/best_times (+12) + BalanceConfig growth (+24)
-     * = 1268; BalanceConfig 188 + 24 = 212. */
-    ASSERT_EQ_INT(1268, (int)sizeof(ElephantState));
-    ASSERT_EQ_INT(212, (int)sizeof(BalanceConfig));
+     * M9 appends two u32 tunables to BalanceConfig (212 -> 220); since
+     * ElephantState embeds BalanceConfig by value it grows to 1276 (the
+     * save codec serializes only best_times, so the save layout/layout
+     * version is unchanged). EnemyTickResult reorders with explicit padding
+     * (12 -> 16). */
+    ASSERT_EQ_INT(1276, (int)sizeof(ElephantState));
+    ASSERT_EQ_INT(220, (int)sizeof(BalanceConfig));
+    ASSERT_EQ_INT(16, (int)sizeof(EnemyTickResult));
     ASSERT_EQ_INT(12, (int)sizeof(StaticProp));
     ASSERT_EQ_INT(16, (int)sizeof(Enemy));
     ASSERT_EQ_INT(16, (int)(sizeof(((ElephantState *)0)->enemies) /
@@ -213,8 +221,9 @@ TEST(test_elephant_state_tick_time_and_fuel_clamp) {
     for (int i = 0; i < 60; i++)
         elephant_state_tick(&es);
     ASSERT_NEAR(1.0f, es.session_time_sec, 1e-4f); /* 60 × 1/60 */
-    /* M2: default config drains ~1.016/s over the first second (FR-008). */
-    ASSERT_NEAR(98.9754f, es.campfire_fuel, 1e-3f);
+    /* M9 default config (0.85 + 0.035 drift) drains to ~99.132797 after
+     * 60 idle ticks (FR-008; M8 was ~98.9754). */
+    ASSERT_NEAR(99.132797f, es.campfire_fuel, 1e-4f);
     ASSERT_TRUE(es.session_time_sec >= 0.0f);
 
     es.campfire_fuel = -5.0f;
@@ -232,20 +241,32 @@ TEST(test_goldfish_ctx_init_erases_prior_session) {
     GoldfishContext gc;
     memset(&gc, 0x5A, sizeof gc); /* stale prior-session values */
     goldfish_ctx_init(&gc);
-    static const GoldfishContext zero_gc; /* zero-initialized reference */
-    ASSERT_MEM_EQ(&zero_gc, &gc, sizeof gc);
+    /* M9: every byte is zero except the documented last_theft_enemy
+     * sentinel (0xFFFFFFFFu), including FeedbackState and tail padding. */
+    GoldfishContext expected;
+    memset(&expected, 0, sizeof expected);
+    expected.feedback.last_theft_enemy = 0xFFFFFFFFu;
+    ASSERT_MEM_EQ(&expected, &gc, sizeof gc);
     ASSERT_EQ_U32(0u, gc.input_head);
     ASSERT_EQ_U32(0u, gc.spark_head);
     ASSERT_EQ_INT(0, (int)gc.visible_count);
     ASSERT_EQ_U32(0u, (u32)gc.telemetry.tick_index);
     ASSERT_FALSE(gc.player.aim_valid);
+    ASSERT_EQ_U32(0u, gc.feedback.theft_cooldown_ticks);
+    ASSERT_EQ_U32(0u, gc.feedback.theft_flash_ticks);
+    ASSERT_EQ_U32(0u, gc.feedback.pickup_flash_ticks);
+    ASSERT_EQ_U32(0u, gc.feedback.stoke_flash_ticks);
+    ASSERT_EQ_U32(0u, gc.feedback.total_stolen);
+    ASSERT_EQ_U32(0xFFFFFFFFu, gc.feedback.last_theft_enemy);
 }
 
 TEST(test_goldfish_ctx_layout) {
     /* Exact layout pin — no seed/record/fuel field can fit in the bucket.
      * M2 appended CampfireLight (8 bytes); M3 appended the transient carried
-     * stack (20 bytes); M4 appends session_over (4 bytes) + AudioState
-     * (32 bytes) + 16×AudioEvent (384 bytes) + head/seq (8 bytes) = 428. */
+     * stack (20 bytes); M4 appended session_over (4 bytes) + AudioState
+     * (32 bytes) + 16×AudioEvent (384 bytes) + head/seq (8 bytes) = 428.
+     * M9 appends transient FeedbackState (24 bytes at offset 5988) plus
+     * 4 bytes tail padding: 5992 -> 6016. */
     ASSERT_EQ_INT(40, (int)sizeof(SimInput));
     ASSERT_EQ_INT(32, (int)sizeof(Spark));
     ASSERT_EQ_INT(24, (int)sizeof(FrameTelemetry));
@@ -256,7 +277,8 @@ TEST(test_goldfish_ctx_layout) {
     ASSERT_EQ_INT(28, (int)sizeof(FlashlightCone));
     ASSERT_EQ_INT(20, (int)sizeof(GameFlowState));
     ASSERT_EQ_INT(8, (int)sizeof(ControlsState));
-    ASSERT_EQ_INT(5992, (int)sizeof(GoldfishContext));
+    ASSERT_EQ_INT(24, (int)sizeof(FeedbackState));
+    ASSERT_EQ_INT(6016, (int)sizeof(GoldfishContext));
 }
 
 TEST(test_input_history_ring_wraps_at_32) {

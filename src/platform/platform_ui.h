@@ -26,6 +26,11 @@ void platform_ui_text(int x, int y, const char *text, u32 scale, u32 color);
 u32  platform_ui_text_width(const char *text, u32 scale);
 
 void platform_ui_panel(int x, int y, int w, int h, u32 fill, u32 border);
+/* M9 ember-lit skin helpers (same 2D pass): a solid quad and a shared
+ * panel fill/edge/strip treatment. Signatures/behavior of the M7 primitives
+ * above are unchanged. */
+void platform_ui_solid_rect(int x, int y, int w, int h, u32 color);
+void platform_ui_ember_panel(int x, int y, int w, int h, bool selected);
 void platform_ui_bar(int x, int y, int w, int h, f32 t, u32 track, u32 fill);
 void platform_ui_compass(int cx, int cy, int size, VisualCompass compass);
 void platform_ui_vignette(void);

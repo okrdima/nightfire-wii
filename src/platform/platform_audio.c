@@ -38,6 +38,7 @@ static AESNDPB *g_pickup_voice = NULL;
 static AESNDPB *g_stoke_voice = NULL;
 static AESNDPB *g_hiss_voice = NULL;
 static AESNDPB *g_fire_out_voice = NULL;
+static AESNDPB *g_theft_voice = NULL;
 
 static bool g_audio_ok = false;
 static u32 g_last_seq = 0u;
@@ -77,6 +78,10 @@ static void nf_free_voices(void) {
         AESND_FreeVoice(g_fire_out_voice);
         g_fire_out_voice = NULL;
     }
+    if (g_theft_voice != NULL) {
+        AESND_FreeVoice(g_theft_voice);
+        g_theft_voice = NULL;
+    }
 }
 
 bool platform_audio_init(void) {
@@ -93,10 +98,12 @@ bool platform_audio_init(void) {
     g_stoke_voice = AESND_AllocateVoice(NULL);
     g_hiss_voice = AESND_AllocateVoice(NULL);
     g_fire_out_voice = AESND_AllocateVoice(NULL);
+    g_theft_voice = AESND_AllocateVoice(NULL);
 
     if (g_fire_voice == NULL || g_amb_voice == NULL ||
         g_pickup_voice == NULL || g_stoke_voice == NULL ||
-        g_hiss_voice == NULL || g_fire_out_voice == NULL) {
+        g_hiss_voice == NULL || g_fire_out_voice == NULL ||
+        g_theft_voice == NULL) {
         /* Graceful degradation: release any partial allocation, stay silent. */
         nf_free_voices();
         g_audio_ok = false;
@@ -142,6 +149,11 @@ static void nf_play_cue(const AudioEvent *ev) {
         voice = g_fire_out_voice;
         buf = g_pcm_fire_out;
         len = (u32)sizeof g_pcm_fire_out;
+        break;
+    case AUDIO_CUE_THEFT:
+        voice = g_theft_voice;
+        buf = g_pcm_theft;
+        len = (u32)sizeof g_pcm_theft;
         break;
     default:
         return;

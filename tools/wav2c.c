@@ -1,6 +1,6 @@
 /* wav2c.c — host-only offline baker: trimmed WAV recordings -> const C arrays.
  *
- * Reads the six 32 kHz / 16-bit / mono WAVs in assets/audio/ (trimmed and
+ * Reads the seven 32 kHz / 16-bit / mono WAVs in assets/audio/ (trimmed and
  * peak-normalized from the CC0 freesound originals; sources and licenses in
  * assets/audio/CREDITS.md) and emits src/platform/platform_audio_pcm.h with
  * the same g_pcm_* interface platform_audio.c consumes. Regenerate with:
@@ -40,6 +40,7 @@ static const struct {
     { "stoke.wav",          "g_pcm_stoke",    "NF_PCM_STOKE_SAMPLES",    1u },
     { "enemy_hiss.wav",     "g_pcm_hiss",     "NF_PCM_HISS_SAMPLES",     1u },
     { "fire_out.wav",       "g_pcm_fire_out", "NF_PCM_FIRE_OUT_SAMPLES", 1u },
+    { "theft.wav",          "g_pcm_theft",    "NF_PCM_THEFT_SAMPLES",    1u },
 };
 #define NF_WAV2C_N_SOUNDS (sizeof SOUNDS / sizeof SOUNDS[0])
 
