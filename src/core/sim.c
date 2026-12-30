@@ -1,11 +1,12 @@
 /* sim.c — fixed-tick driver (contracts/core-api.md, data-model §9).
  *
- * Fixed internal order for determinism (M6 data-model §9):
+ * Fixed internal order for determinism (M6 data-model §9 + M9 core-api §5):
  *   flow gate → elephant tick → prop respawn timers → derived campfire light
  *   → input ring push → player movement/aim → controls (dash/swing) → spark
- *   update → gather/stoke action → derived light refresh → flashlight cone +
- *   enemy update (+ harass fuel drain) → audio update → visible set →
- *   telemetry → game-over check.
+ *   update → gather/stoke action (+ flash timers/audio) → derived light
+ *   refresh → [theft timers → enemy update → contact latch → theft →
+ *   harass fuel drain, only while !session_over] → audio update → visible
+ *   set → telemetry → game-over check.
  * Pure: no heap, no globals, no wall-clock reads; depends only on the two
  * states + the input sample.
  */
@@ -23,6 +24,7 @@
 #include "game_flow.h"
 #include "goldfish_ctx.h"
 #include "spark.h"
+#include "theft.h"
 #include "wood_gathering.h"
 
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
@@ -140,18 +142,22 @@ void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
     goldfish->campfire_light = campfire_light_from_fuel(elephant->campfire_fuel,
                                                         &elephant->balance);
 
-    /* 3g. M4 enemy step (FR-022/023/024): derive the pure flashlight cone
-     *     from the IR-projected player aim; enemies update only until the
-     *     session-end contact latch fires (then they stay bit-frozen). */
+    /* 3g. M4/M9 enemy step (FR-022/023/024/088): derive the pure flashlight
+     *     cone from the IR-projected player aim; timers decrement once per
+     *     playing tick; enemies update only until the session-end contact
+     *     latch fires (then they stay bit-frozen). theft_step runs after the
+     *     contact latch, so a contact/game-over tick never steals. */
     const FlashlightCone cone =
         flashlight_cone_from_player(&goldfish->player, cfg);
     if (!goldfish->session_over) {
+        theft_timers_tick(goldfish);
         const EnemyTickResult er =
             enemy_update(elephant->enemies, elephant->enemy_count,
                          elephant->campfire_fuel, goldfish->campfire_light.radius,
                          &cone, cfg, goldfish->player.pos_x, goldfish->player.pos_z);
         if (er.contact != 0u)
             goldfish->session_over = 1u;
+        theft_step(elephant, goldfish, &er);
 
         /* PRD §2: enemies harassing the player drain fuel faster. */
         const f32 harass = enemy_harass_drain(er.harass_count, cfg);

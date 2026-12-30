@@ -10,6 +10,9 @@ void goldfish_ctx_init(GoldfishContext *gc) {
     /* Also clears the derived campfire_light (M2): it is recomputed by the
      * first sim_tick(), so a zeroed slot is never observable as "lit". */
     memset(gc, 0, sizeof *gc);
+    /* M9: every byte is zero except the documented last_theft_enemy
+     * sentinel (0xFFFFFFFFu), including FeedbackState and tail padding. */
+    gc->feedback.last_theft_enemy = 0xFFFFFFFFu;
 }
 
 void goldfish_record_frame(GoldfishContext *gc, u16 ticks_run, bool overrun) {

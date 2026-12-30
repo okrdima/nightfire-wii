@@ -47,11 +47,12 @@ typedef struct SimInput {
 #define SIM_BUTTON_RIGHT    0x0200u                    /* D-pad Right       */
 
 /* Advance the simulation by exactly one 1/60 s tick. Fixed internal order
- * (M6 data-model §9): flow gate → elephant tick → derived campfire light →
- * input ring push → player movement/aim → controls (dash/swing) → spark
- * update → gather/stoke action → derived light refresh → flashlight cone +
- * enemy update → audio update → visible set → telemetry → game-over check.
- * Pure: depends only on the two states + input. */
+ * (M6 data-model §9 + M9 core-api §5): flow gate → elephant tick → prop
+ * respawn → derived campfire light → input ring push → player movement/aim
+ * → controls (dash/swing) → spark update → gather/stoke action → derived
+ * light refresh → theft timers + enemy update + contact latch + theft +
+ * harass drain (only while !session_over) → audio update → visible set →
+ * telemetry → game-over check. Pure: depends only on the two states + input. */
 void sim_tick(ElephantState *elephant, GoldfishContext *goldfish,
               const SimInput *input);
 

@@ -18,7 +18,8 @@ typedef enum AudioCue {
     AUDIO_CUE_PICKUP,
     AUDIO_CUE_STOKE,
     AUDIO_CUE_FIRE_OUT,
-    AUDIO_CUE_COUNT
+    AUDIO_CUE_THEFT, /* 4 (M9 appended) */
+    AUDIO_CUE_COUNT  /* 5 */
 } AudioCue;
 
 typedef struct AudioEvent {

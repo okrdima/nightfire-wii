@@ -46,4 +46,7 @@ VisualCompass visual_compass(f32 player_x, f32 player_z,
 /* Presentation fade-in: clamp(tick / duration, 0, 1); duration 0 -> 1. */
 f32 visual_fade_in(u32 tick, u32 duration_ticks);
 
+/* Number of visible carried-wood stick segments (0..4). Pure. */
+u32 visual_bundle_sticks(u32 carried_count, u32 carry_limit);
+
 #endif /* NF_CORE_VISUAL_MOTION_H */

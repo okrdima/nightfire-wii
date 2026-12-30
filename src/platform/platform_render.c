@@ -18,11 +18,16 @@
 #include "game_mode.h"
 #include "goldfish_ctx.h"
 #include "hud_format.h"
+#include "platform_models.h"
+#ifdef NF_CAPTURE_M9
+#include "platform_capture.h"
+#endif
 #include "platform_textures.h"
 #include "platform_ui.h"
 #include "sim.h"
 #include "visual_motion.h"
 #include "visual_theme.h"
+#include "wood_gathering.h"
 
 #ifdef NF_DEBUG_INPUT
 #include <wiiuse/wpad.h>
@@ -35,10 +40,11 @@
 #define HUD_BAR_H 12.0f
 #define HUD_BAR_BG 0x1A1A1AFFu
 
-/* Menu/overlay geometry not covered by platform_render.h (data-model §8). */
+/* Menu/overlay geometry not covered by platform_render.h (M9 contract §2.3). */
 #define MENU_TITLE_SCALE 4u
 #define MENU_HINT_Y 436.0f
-#define PAUSE_TITLE_Y 148.0f
+#define PAUSE_TITLE_Y 136.0f
+#define PAUSE_MODE_Y 168.0f
 #define PAUSE_ITEM_Y0 196.0f
 #define PAUSE_ITEM_GAP 34.0f
 #define OVER_TITLE_Y 128.0f
@@ -64,6 +70,12 @@ typedef struct PlatformVisualState {
 
     bool textures_ok;           /* platform_textures_init() result */
     bool ui_ok;                 /* pixel font atlas ready */
+
+    /* M8 presentation-only walk tracking (never persisted). */
+    f32 walk_phase;             /* accumulated step phase (radians) */
+    f32 last_player_x;
+    f32 last_player_z;
+    bool walk_valid;
 } PlatformVisualState;
 
 static PlatformVisualState s_v;
@@ -78,9 +90,18 @@ bool platform_render_init(void) {
     s_v.last_screen = GAME_SCREEN_PLAYING;
     s_v.decor_count = 0;
     s_v.decor_seed = 0xFFFFFFFFu; /* force first bake */
+#ifdef NF_FORCE_FALLBACK
+    /* M9 diagnostic (contract §8): deterministically exercise the existing
+     * primitive fallback path without touching save/audio/simulation or the
+     * shipping build (macro compiled out of `make all`). */
+    s_v.textures_ok = false;
+    s_v.ui_ok = false;
+    return false;
+#else
     s_v.textures_ok = platform_textures_init();
     s_v.ui_ok = platform_ui_init();
     return s_v.textures_ok && s_v.ui_ok;
+#endif
 }
 
 void platform_render_shutdown(void) {
@@ -113,12 +134,21 @@ static void decor_ensure(const ElephantState *es, u32 screen) {
     s_v.decor_seed = es->world_seed;
 }
 
-/* Camera model (research D11, contract §5). */
-#define CAMERA_ORBIT_RADIUS 11.0f
-#define CAMERA_ORBIT_HEIGHT 5.5f
-#define CAMERA_ORBIT_LOOK_Y 1.5f
+/* M8 presentation-only walk phase accumulation: phase += distance * rate. */
+#define WALK_PHASE_PER_UNIT 4.2f
+#define WALK_PHASE_TWO_PI   6.28318530717958647692f
+#define WALK_MAX_DELTA      2.0f /* reject teleport-sized position jumps */
+
+/* Camera model (research D11, contract §5; M9 lower/closer framing). */
+#define CAMERA_ORBIT_RADIUS 10.2f
+#define CAMERA_ORBIT_HEIGHT 4.7f
+#define CAMERA_ORBIT_LOOK_Y 1.35f
 #define CAMERA_ORBIT_STEP   3579139u /* ~2^32/1200: one orbit per 20 s @ 60 Hz */
 #define CAMERA_SMOOTH_Q8    31u      /* ~12% per tick soft chase */
+/* Menu orbit pans the look target 6.0 world units to the camera's left so the
+ * campfire diorama sits in the right margin beside the mode cards (never
+ * hidden behind the opaque panel); offset rotates with the orbit. */
+#define CAMERA_MENU_LOOK_SHIFT 6.0f
 
 /* Snap or smoothly approach the screen's camera target. Runs in the tick
  * (contract §1: the only mutating renderer entry point), so the frame path
@@ -131,9 +161,12 @@ static void camera_update(const GoldfishContext *gc, u32 screen) {
         s_v.cam_x = ox;
         s_v.cam_y = CAMERA_ORBIT_HEIGHT;
         s_v.cam_z = oz;
-        s_v.look_x = 0.0f;
+        /* Camera-right basis at the orbit point is (oz, -ox)/radius;
+         * shift the look target to camera-left so the fire stays on the
+         * right side of the frame. */
+        s_v.look_x = -(oz / CAMERA_ORBIT_RADIUS) * CAMERA_MENU_LOOK_SHIFT;
         s_v.look_y = CAMERA_ORBIT_LOOK_Y;
-        s_v.look_z = 0.0f;
+        s_v.look_z = (ox / CAMERA_ORBIT_RADIUS) * CAMERA_MENU_LOOK_SHIFT;
         s_v.cam_initialized = true;
         return;
     }
@@ -184,6 +217,197 @@ static void camera_update(const GoldfishContext *gc, u32 screen) {
     }
 }
 
+#ifdef NF_CAPTURE_SHOWCASE
+/* Presentation-only turnaround camera windows (compiled out of shipping and
+ * standard capture builds). Windows use the presentation anim_tick clock:
+ *   hero  [150,210) front, [210,270) 3/4, [270,330) side, [330,390) back
+ *   enemy [420,450) front, [450,480) 3/4, [480,510) side, [510,540) back
+ * Only s_v camera/look fields are written; EGM state is strictly read-only. */
+#define SHOWCASE_HERO_START  150u
+#define SHOWCASE_HERO_POSE   60u
+#define SHOWCASE_ENEMY_START 420u
+#define SHOWCASE_ENEMY_POSE  30u
+#define SHOWCASE_HERO_RADIUS 3.4f
+#define SHOWCASE_HERO_HEIGHT 1.40f
+#define SHOWCASE_HERO_LOOK_Y 0.92f
+#define SHOWCASE_ENEMY_RADIUS 3.4f
+#define SHOWCASE_ENEMY_HEIGHT 1.35f
+#define SHOWCASE_ENEMY_LOOK_Y 0.95f
+/* Campfire close-up: continuous presentation-only orbit around (0,0,0) over
+ * ticks [540,600) (one revolution per 60 ticks, four 15-tick quadrants). */
+#define SHOWCASE_CAMPFIRE_START  540u
+#define SHOWCASE_CAMPFIRE_SPAN   60u
+#define SHOWCASE_CAMPFIRE_RADIUS 3.8f
+#define SHOWCASE_CAMPFIRE_HEIGHT 2.05f
+#define SHOWCASE_CAMPFIRE_LOOK_Y 0.82f
+/* M9 wider campfire/forest framing window after the campfire close-up. */
+#define SHOWCASE_FOREST_START    600u
+#define SHOWCASE_FOREST_SPAN     90u
+#define SHOWCASE_FOREST_RADIUS   7.8f
+#define SHOWCASE_FOREST_HEIGHT   3.4f
+#define SHOWCASE_FOREST_LOOK_Y   1.2f
+
+static bool showcase_pose_angle(u32 tick, u32 start, u32 span, f32 *out_angle) {
+    if (tick < start)
+        return false;
+    const u32 idx = (tick - start) / span;
+    if (idx >= 4u)
+        return false;
+    /* 0 = front, 1 = 3/4, 2 = side, 3 = back. */
+    static const f32 angles[4] = { 0.0f, 0.78539816f, 1.57079633f, 3.14159265f };
+    *out_angle = angles[idx];
+    return true;
+}
+
+static void showcase_camera_override(const ElephantState *es,
+                                    const GoldfishContext *gc, u32 screen) {
+    if (screen != (u32)GAME_SCREEN_PLAYING)
+        return;
+
+    if (s_v.anim_tick >= SHOWCASE_CAMPFIRE_START &&
+        s_v.anim_tick < SHOWCASE_CAMPFIRE_START + SHOWCASE_CAMPFIRE_SPAN) {
+        const f32 t = (f32)(s_v.anim_tick - SHOWCASE_CAMPFIRE_START) /
+                      (f32)SHOWCASE_CAMPFIRE_SPAN;
+        const f32 a = t * 6.28318530717958647692f;
+        s_v.cam_x = SHOWCASE_CAMPFIRE_RADIUS * cosf(a);
+        s_v.cam_y = SHOWCASE_CAMPFIRE_HEIGHT;
+        s_v.cam_z = SHOWCASE_CAMPFIRE_RADIUS * sinf(a);
+        s_v.look_x = 0.0f;
+        s_v.look_y = SHOWCASE_CAMPFIRE_LOOK_Y;
+        s_v.look_z = 0.0f;
+        s_v.cam_initialized = true;
+        return;
+    }
+
+    if (s_v.anim_tick >= SHOWCASE_FOREST_START &&
+        s_v.anim_tick < SHOWCASE_FOREST_START + SHOWCASE_FOREST_SPAN) {
+        const f32 t = (f32)(s_v.anim_tick - SHOWCASE_FOREST_START) /
+                      (f32)SHOWCASE_FOREST_SPAN;
+        const f32 a = t * 6.28318530717958647692f;
+        s_v.cam_x = SHOWCASE_FOREST_RADIUS * cosf(a);
+        s_v.cam_y = SHOWCASE_FOREST_HEIGHT;
+        s_v.cam_z = SHOWCASE_FOREST_RADIUS * sinf(a);
+        s_v.look_x = 0.0f;
+        s_v.look_y = SHOWCASE_FOREST_LOOK_Y;
+        s_v.look_z = 0.0f;
+        s_v.cam_initialized = true;
+        return;
+    }
+
+    f32 angle;
+    f32 cx, cz, fx, fz, rx, rz, radius, height, look_y;
+    if (showcase_pose_angle(s_v.anim_tick, SHOWCASE_HERO_START,
+                            SHOWCASE_HERO_POSE, &angle)) {
+        const f32 yaw = gc->player.yaw;
+        cx = gc->player.pos_x;
+        cz = gc->player.pos_z;
+        fx = sinf(yaw);
+        fz = cosf(yaw);
+        rx = cosf(yaw);
+        rz = -sinf(yaw);
+        radius = SHOWCASE_HERO_RADIUS;
+        height = SHOWCASE_HERO_HEIGHT;
+        look_y = SHOWCASE_HERO_LOOK_Y;
+    } else if (showcase_pose_angle(s_v.anim_tick, SHOWCASE_ENEMY_START,
+                                   SHOWCASE_ENEMY_POSE, &angle)) {
+        /* First alive enemy slot on the capture timeline. Slot indices are
+         * stable; if none is alive the normal chase camera is kept. */
+        u32 count = es->enemy_count;
+        if (count > (u32)MAX_ENEMIES)
+            count = (u32)MAX_ENEMIES;
+        const Enemy *target = NULL;
+        for (u32 i = 0u; i < count; i++) {
+            if (es->enemies[i].alive) {
+                target = &es->enemies[i];
+                break;
+            }
+        }
+        if (target == NULL)
+            return;
+        f32 dx = gc->player.pos_x - target->x;
+        f32 dz = gc->player.pos_z - target->z;
+        const f32 d2 = dx * dx + dz * dz;
+        if (d2 < 1e-8f) {
+            dx = 0.0f;
+            dz = 1.0f;
+        } else {
+            const f32 inv = 1.0f / sqrtf(d2);
+            dx *= inv;
+            dz *= inv;
+        }
+        /* Same player-facing direction as the golem model's body yaw. */
+        fx = dx;
+        fz = dz;
+        rx = fz;
+        rz = -dx;
+        cx = target->x;
+        cz = target->z;
+        radius = SHOWCASE_ENEMY_RADIUS;
+        height = SHOWCASE_ENEMY_HEIGHT;
+        look_y = SHOWCASE_ENEMY_LOOK_Y;
+    } else {
+        return;
+    }
+    const f32 ca = cosf(angle);
+    const f32 sa = sinf(angle);
+    s_v.cam_x = cx + (fx * ca + rx * sa) * radius;
+    s_v.cam_y = height;
+    s_v.cam_z = cz + (fz * ca + rz * sa) * radius;
+    s_v.look_x = cx;
+    s_v.look_y = look_y;
+    s_v.look_z = cz;
+    s_v.cam_initialized = true;
+}
+#endif /* NF_CAPTURE_SHOWCASE */
+
+#ifdef NF_CAPTURE_M9
+/* Diagnostic M9 bundle close-up camera (compiled out of shipping/standard
+ * capture). Read-only presentation override during the stable carried-bundle
+ * windows; hero faces -Z on the capture timeline, so the camera sits behind
+ * and to the world +X side to frame the back-left stick cluster clearly. */
+static bool m9_closeup_playing_tick(u64 t) {
+    return (t >= M9_CLOSEUP_0_PLAY_START && t < M9_CLOSEUP_0_PLAY_END) ||
+           (t >= M9_CLOSEUP_1_PLAY_START && t < M9_CLOSEUP_1_PLAY_END) ||
+           (t >= M9_CLOSEUP_2_PLAY_START && t < M9_CLOSEUP_2_PLAY_END) ||
+           (t >= M9_CLOSEUP_3_PLAY_START && t < M9_CLOSEUP_3_PLAY_END);
+}
+
+static bool m9_s3_theft_closeup_tick(u64 t) {
+    return (t >= M9_S3_CLOSEUP_THEFT_PLAY_START &&
+            t < M9_S3_CLOSEUP_THEFT_PLAY_END);
+}
+
+static u32 s_m9_play_sessions = 0u;
+static bool s_m9_was_playing = false;
+
+static void m9_camera_override(const GoldfishContext *gc, u32 screen) {
+    if (screen != (u32)GAME_SCREEN_PLAYING) {
+        s_m9_was_playing = false;
+        return;
+    }
+    if (!s_m9_was_playing) {
+        s_m9_was_playing = true;
+        s_m9_play_sessions++;
+    }
+    /* Stage 2 close-ups only during the first Chill session (bundle 0/1/2/3);
+     * Stage 3 theft close-up is scoped to the fourth session (Survival) so
+     * later sessions keep the chase camera. */
+    const u64 t = gc->telemetry.tick_index;
+    if (!((s_m9_play_sessions == 1u && m9_closeup_playing_tick(t)) ||
+          (s_m9_play_sessions == 4u && m9_s3_theft_closeup_tick(t))))
+        return;
+    const f32 px = gc->player.pos_x;
+    const f32 pz = gc->player.pos_z;
+    s_v.cam_x = px + 1.35f;
+    s_v.cam_y = 1.90f;
+    s_v.cam_z = pz + 2.45f;
+    s_v.look_x = px + 0.08f;
+    s_v.look_y = 1.05f;
+    s_v.look_z = pz + 0.05f;
+    s_v.cam_initialized = true;
+}
+#endif /* NF_CAPTURE_M9 */
+
 void platform_render_tick(const ElephantState *es, const GoldfishContext *gc) {
     if (es == NULL || gc == NULL)
         return;
@@ -195,7 +419,41 @@ void platform_render_tick(const ElephantState *es, const GoldfishContext *gc) {
         s_v.anim_tick++;
     }
 
+    /* M8 walk tracking: presentation-only phase from read-only player
+     * position delta while PLAYING. Paused/game-over keep the phase frozen so
+     * the hero pose and camera/smoke/embers freeze together; menu and new
+     * sessions reset to a clean idle stride. */
+    if (screen == (u32)GAME_SCREEN_PLAYING) {
+        if (s_v.last_screen != (u32)GAME_SCREEN_PLAYING &&
+            s_v.last_screen != (u32)GAME_SCREEN_PAUSED) {
+            s_v.walk_phase = 0.0f;
+            s_v.walk_valid = false;
+        }
+        if (s_v.walk_valid) {
+            const f32 dx = gc->player.pos_x - s_v.last_player_x;
+            const f32 dz = gc->player.pos_z - s_v.last_player_z;
+            const f32 dist = sqrtf(dx * dx + dz * dz);
+            if (dist > 0.0f && dist < WALK_MAX_DELTA) {
+                s_v.walk_phase += dist * WALK_PHASE_PER_UNIT;
+                while (s_v.walk_phase >= WALK_PHASE_TWO_PI)
+                    s_v.walk_phase -= WALK_PHASE_TWO_PI;
+            }
+        }
+        s_v.last_player_x = gc->player.pos_x;
+        s_v.last_player_z = gc->player.pos_z;
+        s_v.walk_valid = true;
+    } else if (screen == (u32)GAME_SCREEN_MODE_SELECT) {
+        s_v.walk_phase = 0.0f;
+        s_v.walk_valid = false;
+    }
+
     camera_update(gc, screen);
+#ifdef NF_CAPTURE_SHOWCASE
+    showcase_camera_override(es, gc, screen);
+#endif
+#ifdef NF_CAPTURE_M9
+    m9_camera_override(gc, screen);
+#endif
     decor_ensure(es, screen);
     s_v.last_screen = screen;
 }
@@ -226,57 +484,7 @@ static void install_3d_format(void) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
 }
 
-/* One box face: four corners (ccw seen from outside), shared normal, one
- * colour, UVs spanning the full 0..1 tile. GX requires every vertex's
- * attributes emitted in ascending VA-index order:
- * POS(9) -> NRM(10) -> CLR0(11) -> TEX0(13). */
-static void box_face(f32 nx, f32 ny, f32 nz, u32 color,
-                     f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1,
-                     f32 x2, f32 y2, f32 z2, f32 x3, f32 y3, f32 z3) {
-    GX_Position3f32(x0, y0, z0);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(color); GX_TexCoord2f32(0.0f, 0.0f);
-    GX_Position3f32(x1, y1, z1);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(color); GX_TexCoord2f32(1.0f, 0.0f);
-    GX_Position3f32(x2, y2, z2);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(color); GX_TexCoord2f32(1.0f, 1.0f);
-    GX_Position3f32(x3, y3, z3);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(color); GX_TexCoord2f32(0.0f, 1.0f);
-}
-
-/* Textured low-poly box centred at the object-view origin. `size` scales the
- * unit cube; `sy` scales Y independently (logs/flames). Winding is ccw seen
- * from outside; 3dMode leaves culling NONE so any flip is harmless.
- * Texture must already be bound (platform_textures_bind) by the caller. */
-static void draw_textured_box(f32 size, f32 sy, u32 color) {
-    const f32 h = size * 0.5f;
-    const f32 hy = h * sy;
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 24u);
-    /* +Y top */
-    box_face(0.0f, 1.0f, 0.0f, color,
-             -h, hy, -h, h, hy, -h, h, hy, h, -h, hy, h);
-    /* -Y bottom */
-    box_face(0.0f, -1.0f, 0.0f, color,
-             -h, -hy, h, h, -hy, h, h, -hy, -h, -h, -hy, -h);
-    /* +Z front */
-    box_face(0.0f, 0.0f, 1.0f, color,
-             -h, -hy, h, h, -hy, h, h, hy, h, -h, hy, h);
-    /* -Z back */
-    box_face(0.0f, 0.0f, -1.0f, color,
-             h, -hy, -h, -h, -hy, -h, -h, hy, -h, h, hy, -h);
-    /* +X right */
-    box_face(1.0f, 0.0f, 0.0f, color,
-             h, -hy, h, h, -hy, -h, h, hy, -h, h, hy, h);
-    /* -X left */
-    box_face(-1.0f, 0.0f, 0.0f, color,
-             -h, -hy, -h, -h, -hy, h, -h, hy, h, -h, hy, -h);
-    GX_End();
-}
-
-/* Camera basis for billboards, refreshed once per frame before the scene
+/* Opaque pass: 3dMode never touches blend and the previous frame's 2D UI
  * draws (see platform_render_frame). GX exposes no view-matrix accessors and
  * GRRLIB hides the view matrix, so derive it from the look-at pair the camera
  * code stores in s_v, matching a standard right-handed gluLookAt view:
@@ -314,38 +522,6 @@ static void camera_basis_refresh(void) {
     s_cam_up_z = s_cam_right_x * fy - s_cam_right_y * fx;
 }
 
-/* Camera-facing quad (flames, embers, glow, sparks). The billboard axes are
- * the cached camera right/up vectors; the normal points at the camera
- * (-forward) so the campfire diffuse light shades it consistently.
- * `alpha_q8` scales the colour's A channel. */
-static void draw_billboard(f32 x, f32 y, f32 z, f32 half, u32 color,
-                           u32 alpha_q8) {
-    const f32 rx = s_cam_right_x, ry = s_cam_right_y, rz = s_cam_right_z;
-    const f32 ux = s_cam_up_x, uy = s_cam_up_y, uz = s_cam_up_z;
-    const f32 nx = -s_cam_fwd_x, ny = -s_cam_fwd_y, nz = -s_cam_fwd_z;
-    u32 c = color;
-    if (alpha_q8 < 255u)
-        c = (color & 0xFFFFFF00u) | (alpha_q8 & 0xFFu);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4u);
-    GX_Position3f32(x - rx * half - ux * half, y - ry * half - uy * half,
-                    z - rz * half - uz * half);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(c); GX_TexCoord2f32(0.0f, 0.0f);
-    GX_Position3f32(x + rx * half - ux * half, y + ry * half - uy * half,
-                    z + rz * half - uz * half);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(c); GX_TexCoord2f32(1.0f, 0.0f);
-    GX_Position3f32(x + rx * half + ux * half, y + ry * half + uy * half,
-                    z + rz * half + uz * half);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(c); GX_TexCoord2f32(1.0f, 1.0f);
-    GX_Position3f32(x - rx * half + ux * half, y - ry * half + uy * half,
-                    z - rz * half + uz * half);
-    GX_Normal3f32(nx, ny, nz);
-    GX_Color1u32(c); GX_TexCoord2f32(0.0f, 1.0f);
-    GX_End();
-}
-
 /* Opaque pass: 3dMode never touches blend and the previous frame's 2D UI
  * left blending enabled, so the opaque path must force GX_BM_NONE (D13). */
 static void begin_opaque_pass(void) {
@@ -359,15 +535,26 @@ static void begin_additive_pass(void) {
     GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_OR);
 }
 
+/* Smoke alpha pass: standard src-alpha / inv-src-alpha blend, depth test on,
+ * depth write off, drawn after opaque and before additive. */
+static void begin_smoke_pass(void) {
+    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+    GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_OR);
+}
+
 /* ---------------------------------------------------------------------- */
 /* Scene draws (contract §4 steps 4-7; research D9, D10, D13, D14).        */
 
-/* Atmosphere / hero campfire constants (presentation-only). */
-#define FOG_START_DIST        18.0f
-#define FOG_END_DIST          55.0f
+/* Atmosphere / hero campfire constants (presentation-only; M9 tuning). */
+#define FOG_START_DIST        12.0f
+#define FOG_END_DIST          38.0f
 #define FOG_NEAR_Z            0.5f
 #define FOG_FAR_Z             60.0f
-#define DIFFUSE_LIGHT         0xFFF4E0FFu /* warm campfire diffuse (M6) */
+/* Deep cool night fog matching the M9 0x05/0x08/0x12 clear colour. */
+#define SCENE_FOG_COLOR       0x05080FFFu
+#define SCENE_AMBIENT_Q8      190u  /* deeper cool ambient (190/256 AMBIENT) */
+#define DIFFUSE_LIGHT         0xFFB066FFu /* warm orange-amber campfire */
+#define CAMPFIRE_LIGHT_GAIN   0.90f       /* max channel 0.90 -> no white clip */
 #define LIGHT_FLICKER_SALT    0x51A7F1E3u
 #define LIGHT_FLICKER_MIN     0.90f       /* flicker multiplier [0.90, 1.00] */
 
@@ -375,7 +562,7 @@ static void begin_additive_pass(void) {
  * a fixed fraction of the campfire's derived intensity and is defensively
  * clamped below the campfire's flickered brightness every frame, so it can
  * never outshine GX_LIGHT0 (FR-011 source of truth remains read-only). */
-#define PLAYER_LAMP_RADIUS        6.5f
+#define PLATFORM_LAMP_RADIUS      6.5f
 #define PLAYER_LAMP_INTENSITY_FRAC 0.55f
 #define PLAYER_LAMP_FLICKER_SALT  0x6C62272Eu
 #define PLAYER_LAMP_FLICKER_MIN   0.94f
@@ -392,18 +579,11 @@ static void begin_additive_pass(void) {
 #define CAMPFIRE_Z            0.0f
 #define CAMPFIRE_STONE_COUNT  10u
 #define CAMPFIRE_STONE_RADIUS 1.10f
-#define CAMPFIRE_STONE_BASE   0.34f
-#define CAMPFIRE_STONE_SALT   0x3C6EF372u
 #define CAMPFIRE_LOG_COUNT    4u
 #define CAMPFIRE_LOG_Y        0.22f
 #define CAMPFIRE_LOG_LEN      1.15f
 #define CAMPFIRE_LOG_THICK    0.26f
-#define CAMPFIRE_LOG_SALT     0xA54FF53Au
-#define CAMPFIRE_FLAME_LAYERS 3u
-#define CAMPFIRE_FLAME_SALT   0x510E527Fu
-#define CAMPFIRE_EMBER_COUNT  16u
-#define CAMPFIRE_EMBER_SALT   0x9B05688Cu
-#define CAMPFIRE_GLOW_HALF    4.0f
+#define RAD_TO_DEG            57.2957795f
 
 #define GROUND_GRID           16u /* D14: 16x16 textured ground quads */
 #define GROUND_ALT_SALT       0x6A09E667u
@@ -422,26 +602,14 @@ static GXColor rgba_to_gxcolor(u32 rgba) {
  * 2D UI pass so overlays stay crisp. */
 static void scene_fog_enable(void) {
     GX_SetFog(GX_FOG_LIN, FOG_START_DIST, FOG_END_DIST, FOG_NEAR_Z, FOG_FAR_Z,
-              rgba_to_gxcolor(visual_color(VISUAL_ROLE_NIGHT_VOID)));
+              rgba_to_gxcolor(SCENE_FOG_COLOR));
 }
 
 static void scene_fog_disable(void) {
     GX_SetFog(GX_FOG_NONE, 0.0f, 0.0f, FOG_NEAR_Z, FOG_FAR_Z,
-              rgba_to_gxcolor(visual_color(VISUAL_ROLE_NIGHT_VOID)));
+              rgba_to_gxcolor(SCENE_FOG_COLOR));
 }
 
-/* Player lantern world position (shared by the GX_LIGHT1 point light, the
- * opaque lantern body and the additive glow billboard). */
-static void player_lamp_world(f32 player_x, f32 player_z, f32 yaw,
-                              f32 *out_x, f32 *out_y, f32 *out_z) {
-    const f32 fx = sinf(yaw);
-    const f32 fz = cosf(yaw);
-    const f32 rx = cosf(yaw);
-    const f32 rz = -sinf(yaw);
-    *out_x = player_x + rx * PLAYER_LAMP_SIDE + fx * PLAYER_LAMP_FWD;
-    *out_y = PLAYER_LAMP_Y;
-    *out_z = player_z + rz * PLAYER_LAMP_SIDE + fz * PLAYER_LAMP_FWD;
-}
 
 /* Hero lighting (contract §4): cool ambient + campfire diffuse scaled by a
  * presentation-only flicker in [0.90, 1.00]. Core radius/intensity remain
@@ -452,15 +620,17 @@ static void scene_lighting(f32 radius, f32 intensity, bool player_lamp_on,
                            f32 player_x, f32 player_z, f32 player_yaw) {
     const f32 f01 = visual_flicker01(s_v.anim_tick, LIGHT_FLICKER_SALT);
     const f32 flicker = LIGHT_FLICKER_MIN + (1.0f - LIGHT_FLICKER_MIN) * f01;
-    const f32 campfire_brightness = intensity * flicker;
+    const f32 campfire_brightness = intensity * flicker * CAMPFIRE_LIGHT_GAIN;
 
-    GRRLIB_SetLightAmbient(visual_color(VISUAL_ROLE_AMBIENT_NIGHT));
+    GRRLIB_SetLightAmbient(visual_scale_rgba(
+        visual_color(VISUAL_ROLE_AMBIENT_NIGHT), SCENE_AMBIENT_Q8));
     GRRLIB_SetLightDiff(0u, (guVector){0.0f, 1.0f, 0.0f},
                         radius, campfire_brightness, DIFFUSE_LIGHT);
 
     if (player_lamp_on && intensity > 0.0f && radius > 0.0f) {
         f32 lx, ly, lz;
-        player_lamp_world(player_x, player_z, player_yaw, &lx, &ly, &lz);
+        platform_models_player_lamp_world(player_x, player_z, player_yaw,
+                                          &lx, &ly, &lz);
         const f32 lf = visual_flicker01(s_v.anim_tick,
                                         PLAYER_LAMP_FLICKER_SALT);
         const f32 lamp_flicker =
@@ -470,7 +640,7 @@ static void scene_lighting(f32 radius, f32 intensity, bool player_lamp_on,
         if (lamp_brightness >= campfire_brightness)
             lamp_brightness = campfire_brightness * 0.75f;
         const f32 lamp_radius =
-            (radius < PLAYER_LAMP_RADIUS) ? radius : PLAYER_LAMP_RADIUS;
+            (radius < PLATFORM_LAMP_RADIUS) ? radius : PLATFORM_LAMP_RADIUS;
         GRRLIB_SetLightDiff(1u, (guVector){lx, ly, lz}, lamp_radius,
                             lamp_brightness, PLAYER_LAMP_COLOR);
     } else {
@@ -519,19 +689,17 @@ static void ground_quad_emit(f32 x0, f32 z0, f32 x1, f32 z1, u32 color) {
     GX_Color1u32(color); GX_TexCoord2f32(0.0f, 1.0f);
 }
 
-/* Bound-texture cache for the textured 3D pass; reset at the start of each
- * frame's scene so it never trusts the previous frame's 2D end state. */
-static PlatformTexture s_bound_3d = PLATFORM_TEX_COUNT;
+/* Active per-frame draw context; its one-entry bind cache is reset at the
+ * start of each pass so it never trusts the previous frame's 2D end state. */
+static PlatformDrawCtx *s_scene_ctx;
 
 static void scene_bind(PlatformTexture tex) {
-    if (s_bound_3d != tex) {
-        platform_textures_bind(tex, false);
-        s_bound_3d = tex;
-    }
+    if (s_scene_ctx != NULL)
+        platform_mesh_bind(s_scene_ctx, tex);
 }
 
 static void draw_ground(void) {
-    const f32 half = PLATFORM_GROUND_HALF_EXTENT;
+    const f32 half = PLATFORM_GROUND_VISUAL_HALF_EXTENT;
     const f32 step = (2.0f * half) / (f32)GROUND_GRID;
     u32 gx, gz, alt_count = 0u;
 
@@ -579,459 +747,46 @@ static void draw_ground(void) {
     }
 }
 
-/* One textured box via the object view: position, yaw (degrees) and a
- * non-uniform scale applied to the unit cube. Caller binds the texture. */
-static void draw_unit_box(f32 x, f32 y, f32 z, f32 yaw_deg,
-                          f32 sx, f32 sy, f32 sz, u32 color) {
-    GRRLIB_ObjectView(x, y, z, 0.0f, yaw_deg, 0.0f, sx, sy, sz);
-    draw_textured_box(1.0f, 1.0f, color);
-}
-
-/* Campfire stone ring: 10 hash-jittered stone boxes at radius 1.1 (D9). */
-static void draw_campfire_stones(void) {
-    const u32 step = (u32)(4294967296ULL / (u64)CAMPFIRE_STONE_COUNT);
-    u32 i;
-
-    scene_bind(PLATFORM_TEX_STONE);
-    for (i = 0u; i < CAMPFIRE_STONE_COUNT; i++) {
-        const u32 h = visual_hash2(i, CAMPFIRE_STONE_SALT);
-        const f32 size = CAMPFIRE_STONE_BASE *
-                         (0.80f + 0.40f * visual_unit_f32(
-                              visual_hash2(i, CAMPFIRE_STONE_SALT + 1u)));
-        const f32 height = size *
-                           (0.70f + 0.30f * visual_unit_f32(
-                                visual_hash2(i, CAMPFIRE_STONE_SALT + 2u)));
-        const f32 yaw = visual_unit_f32(
-                            visual_hash2(i, CAMPFIRE_STONE_SALT + 3u)) * 90.0f;
-        const u32 jitter = (u32)(visual_unit_f32(h) * 0x10000000f);
-        const f32 radius = CAMPFIRE_STONE_RADIUS +
-                           (visual_unit_f32(visual_hash2(
-                                i, CAMPFIRE_STONE_SALT + 4u)) - 0.5f) * 0.16f;
-        f32 x, z;
-
-        polar_xz(i * step + jitter, radius, &x, &z);
-        draw_unit_box(CAMPFIRE_X + x, height * 0.5f, CAMPFIRE_Z + z, yaw,
-                      size, height, size * 0.85f, 0xFFFFFFFFu);
-    }
-}
-
-/* Crossed logs: 4 wood boxes at y=0.22, yaw 0/45/90/135 deg + jitter (D9). */
-static void draw_campfire_logs(void) {
-    u32 i;
-
-    scene_bind(PLATFORM_TEX_WOOD);
-    for (i = 0u; i < CAMPFIRE_LOG_COUNT; i++) {
-        const u32 h = visual_hash2(i, CAMPFIRE_LOG_SALT);
-        const u32 h2 = visual_hash2(i, CAMPFIRE_LOG_SALT + 1u);
-        const u32 h3 = visual_hash2(i, CAMPFIRE_LOG_SALT + 2u);
-        const u32 h4 = visual_hash2(i, CAMPFIRE_LOG_SALT + 3u);
-        const f32 yaw = (f32)i * 45.0f + (visual_unit_f32(h) - 0.5f) * 16.0f;
-        const f32 ox = (visual_unit_f32(h2) - 0.5f) * 0.22f;
-        const f32 oz = (visual_unit_f32(h3) - 0.5f) * 0.22f;
-        const f32 len = CAMPFIRE_LOG_LEN * (0.88f + 0.24f * visual_unit_f32(h4));
-
-        draw_unit_box(CAMPFIRE_X + ox, CAMPFIRE_LOG_Y, CAMPFIRE_Z + oz, yaw,
-                      len, CAMPFIRE_LOG_THICK, CAMPFIRE_LOG_THICK, 0xFFFFFFFFu);
-    }
-}
-
-/* Fuel-driven presentation dimming: keeps flames/embers visible for the
- * whole session while letting them dim with the core light intensity. */
-static f32 flame_dim(f32 inten) {
-    if (inten < 0.0f)
-        inten = 0.0f;
-    else if (inten > 1.0f)
-        inten = 1.0f;
-    return 0.55f + 0.45f * inten;
-}
-
-/* Flame: 3 layered camera-facing additive billboards (D9), each flickering
- * on its own hash salt. Called with TEX_GLOW bound and lighting off. */
-static void draw_campfire_flames(f32 inten) {
-    static const VisualRole k_roles[CAMPFIRE_FLAME_LAYERS] = {
-        VISUAL_ROLE_FIRE_ORANGE, VISUAL_ROLE_FIRE_AMBER, VISUAL_ROLE_FIRE_CORE
-    };
-    const f32 dim = flame_dim(inten);
-    u32 i;
-
-    for (i = 0u; i < CAMPFIRE_FLAME_LAYERS; i++) {
-        const f32 f = visual_flicker01(s_v.anim_tick, CAMPFIRE_FLAME_SALT + i);
-        const f32 half = (0.88f - 0.24f * (f32)i) * (0.85f + 0.30f * f);
-        const f32 y = 0.82f + 0.06f * (f32)i + 0.16f * f;
-        const u32 alpha = (u32)((175.0f + 75.0f * f) * dim);
-
-        draw_billboard(CAMPFIRE_X, y, CAMPFIRE_Z, half,
-                       visual_color(k_roles[i]), alpha);
-    }
-}
-
-/* Embers: 16 additive billboards rising on deterministic 16-bit loops and
- * fading with height (D9); no gameplay state involved. */
-static void draw_campfire_embers(f32 inten) {
-    const f32 dim = 0.50f + 0.50f * (flame_dim(inten) - 0.55f) / 0.45f;
-    u32 i;
-
-    for (i = 0u; i < CAMPFIRE_EMBER_COUNT; i++) {
-        const u32 h = visual_hash2(i, CAMPFIRE_EMBER_SALT);
-        const u32 h2 = visual_hash2(i, CAMPFIRE_EMBER_SALT + 1u);
-        const u32 h3 = visual_hash2(i, CAMPFIRE_EMBER_SALT + 2u);
-        const u32 rate = 300u + (u32)(visual_unit_f32(h3) * 340.0f);
-        const u32 phase = ((u32)(visual_unit_f32(h) * 65535.0f) +
-                           s_v.anim_tick * rate) & 0xFFFFu;
-        const f32 life = (f32)phase / 65536.0f;
-        const f32 radius = 0.18f + 0.52f * visual_unit_f32(h2);
-        const f32 y = 0.25f + life * 3.1f;
-        const f32 fade = 1.0f - life;
-        const u32 alpha = (u32)(fade * fade * 255.0f * dim);
-        f32 x, z;
-
-        polar_xz(h, radius, &x, &z);
-        draw_billboard(CAMPFIRE_X + x, y, CAMPFIRE_Z + z,
-                       0.08f + 0.07f * fade,
-                       visual_color(VISUAL_ROLE_FIRE_AMBER), alpha);
-    }
-}
-
-/* Glow halo: one large camera-facing billboard; alpha scales with the core
- * campfire light intensity (read-only). Called with TEX_GLOW bound and
- * lighting off. */
-static void draw_campfire_glow(f32 inten) {
-    u32 alpha;
-
-    if (inten <= 0.0f)
-        return;
-    if (inten > 1.0f)
-        inten = 1.0f;
-    alpha = (u32)(inten * 190.0f);
-    if (alpha == 0u)
-        return;
-    draw_billboard(CAMPFIRE_X, 0.95f, CAMPFIRE_Z, CAMPFIRE_GLOW_HALF,
-                   visual_color(VISUAL_ROLE_FIRE_ORANGE), alpha);
-}
-
-/* ---------------------------------------------------------------------- */
-/* Environment decor, props, characters and additive glows (D9/D10/D14).   */
-
-#define PROP_YAW_SALT      0x1F83D9ABu
-#define DECOR_LANTERN_SALT 0x5BE0CD19u
-#define ENEMY_YAW_SALT     0x3D8F1A2Bu
-#define ENEMY_EYE_SALT     0x7F4A7C15u
-#define RAD_TO_DEG         57.2957795f
-
-/* Subtle per-variant darkening toward the cool ground shadow so repeated
- * foliage shapes read as distinct without leaving the palette. */
-static u32 decor_tint(u32 base_extra, u8 variant) {
-    return visual_mix_rgba(0xFFFFFFFFu, visual_color(VISUAL_ROLE_GROUND_SHADOW),
-                           base_extra + (u32)variant * 12u);
-}
-
-/* Opaque decor: one deterministic low-poly cluster per active instance.
- * Shapes stay below the menu orbit height (D11) to avoid camera clipping. */
-static void draw_decor_opaque(void) {
-    u32 i;
-
-    for (i = 0u; i < s_v.decor_count; i++) {
-        const DecorInstance *d = &s_v.decor[i];
-        const f32 x = d->x;
-        const f32 z = d->z;
-        const f32 s = d->scale;
-        const f32 yaw = d->yaw_deg;
-        const u8 v = d->variant;
-
-        if (!d->active)
-            continue;
-
-        switch (d->kind) {
-        case DECOR_PINE: {
-            const u32 foliage = decor_tint(24u, v);
-            scene_bind(PLATFORM_TEX_WOOD_DARK);
-            draw_unit_box(x, 0.45f * s, z, yaw, 0.30f * s, 0.90f * s,
-                          0.30f * s, 0xFFFFFFFFu);
-            scene_bind(PLATFORM_TEX_GROUND);
-            draw_unit_box(x, 0.92f * s, z, yaw, 1.05f * s, 0.62f * s,
-                          1.05f * s, foliage);
-            draw_unit_box(x, 1.40f * s, z, yaw + 25.0f, 0.80f * s, 0.58f * s,
-                          0.80f * s, foliage);
-            draw_unit_box(x, 1.86f * s, z, yaw + 50.0f, 0.52f * s, 0.50f * s,
-                          0.52f * s, foliage);
-            break;
-        }
-        case DECOR_BUSH: {
-            const u32 foliage = decor_tint(34u, v);
-            const f32 ox = (v & 1u) ? 0.18f * s : -0.18f * s;
-            const f32 oz = (v & 2u) ? 0.14f * s : -0.14f * s;
-            scene_bind(PLATFORM_TEX_GROUND);
-            draw_unit_box(x, 0.23f * s, z, yaw, 0.68f * s, 0.46f * s,
-                          0.60f * s, foliage);
-            draw_unit_box(x + ox, 0.36f * s, z + oz, yaw + 30.0f,
-                          0.42f * s, 0.34f * s, 0.42f * s, foliage);
-            break;
-        }
-        case DECOR_ROCK:
-            scene_bind(PLATFORM_TEX_STONE);
-            draw_unit_box(x, 0.24f * s, z, yaw, 0.64f * s, 0.48f * s,
-                          0.54f * s, decor_tint(10u, v));
-            break;
-        case DECOR_GRASS: {
-            const u32 blade = decor_tint(32u, v);
-            scene_bind(PLATFORM_TEX_GROUND);
-            draw_unit_box(x, 0.19f * s, z, yaw, 0.40f * s, 0.38f * s,
-                          0.07f * s, blade);
-            draw_unit_box(x, 0.19f * s, z, yaw + 90.0f, 0.40f * s, 0.38f * s,
-                          0.07f * s, blade);
-            break;
-        }
-        case DECOR_MUSHROOM: {
-            const u32 stem = visual_mix_rgba(
-                0xFFFFFFFFu, visual_color(VISUAL_ROLE_UI_CREAM), 140u);
-            const u32 cap = visual_mix_rgba(
-                0xFFFFFFFFu, visual_color(VISUAL_ROLE_FIRE_ORANGE),
-                150u + (u32)v * 20u);
-            scene_bind(PLATFORM_TEX_WOOD);
-            draw_unit_box(x, 0.17f * s, z, yaw, 0.13f * s, 0.34f * s,
-                          0.13f * s, stem);
-            scene_bind(PLATFORM_TEX_CLOTH);
-            draw_unit_box(x, 0.39f * s, z, yaw, 0.44f * s, 0.18f * s,
-                          0.44f * s, cap);
-            break;
-        }
-        case DECOR_LANTERN:
-            scene_bind(PLATFORM_TEX_WOOD_DARK);
-            draw_unit_box(x, 0.65f * s, z, yaw, 0.16f * s, 1.30f * s,
-                          0.16f * s, 0xFFFFFFFFu);
-            draw_unit_box(x, 1.42f * s, z, yaw, 0.28f * s, 0.24f * s,
-                          0.28f * s, 0xFFFFFFFFu);
-            draw_unit_box(x, 1.58f * s, z, yaw, 0.40f * s, 0.08f * s,
-                          0.40f * s, 0xFFFFFFFFu);
-            break;
-        default:
-            break;
-        }
-    }
-}
-
-/* Active M3 wood pickups (read-only static_props); deterministic yaw from the
- * slot index, branch = lighter and thinner, log = darker and chunkier. */
-static void draw_props(const ElephantState *es) {
-    u32 i;
-
-    for (i = 0u; i < (u32)MAX_PROPS; i++) {
-        const StaticProp *p = &es->static_props[i];
-        const f32 yaw =
-            visual_unit_f32(visual_hash2(i, PROP_YAW_SALT)) * 360.0f;
-
-        if (!p->active)
-            continue;
-        if (p->kind == 1u) {
-            const f32 len = PLATFORM_PROP_LOG_SIZE * 1.15f;
-            scene_bind(PLATFORM_TEX_WOOD_DARK);
-            draw_unit_box(p->x, 0.15f, p->z, yaw, len, 0.30f, 0.34f,
-                          0xFFFFFFFFu);
-        } else {
-            const f32 len = PLATFORM_PROP_BRANCH_SIZE * 1.20f;
-            scene_bind(PLATFORM_TEX_WOOD);
-            draw_unit_box(p->x, 0.09f, p->z, yaw, len, 0.18f, 0.20f,
-                          0xFFFFFFFFu);
-        }
-    }
-}
-
-/* Player: 7-box low-poly silhouette (torso, head, 2 legs, 2 arms, carried
- * lantern) facing the core yaw (radians; local +Z = player forward). */
-static void draw_player(const GoldfishContext *gc) {
-    const f32 px = gc->player.pos_x;
-    const f32 pz = gc->player.pos_z;
-    const f32 yaw = gc->player.yaw;
-    const f32 yaw_deg = yaw * RAD_TO_DEG;
-    const f32 fx = sinf(yaw);
-    const f32 fz = cosf(yaw);
-    const f32 rx = cosf(yaw);
-    const f32 rz = -sinf(yaw);
-    const u32 coat = visual_mix_rgba(
-        0xFFFFFFFFu, visual_color(VISUAL_ROLE_PLAYER), 72u);
-    const u32 sleeve = visual_mix_rgba(
-        0xFFFFFFFFu, visual_color(VISUAL_ROLE_PLAYER), 110u);
-    const u32 skin = visual_mix_rgba(
-        0xFFFFFFFFu, visual_color(VISUAL_ROLE_UI_CREAM), 160u);
-    const u32 pants = visual_mix_rgba(
-        0xFFFFFFFFu, visual_color(VISUAL_ROLE_WOOD_DARK), 130u);
-
-    scene_bind(PLATFORM_TEX_CLOTH);
-    /* left leg / right leg */
-    draw_unit_box(px - rx * 0.15f, 0.30f, pz - rz * 0.15f, yaw_deg,
-                  0.22f, 0.52f, 0.24f, pants);
-    draw_unit_box(px + rx * 0.15f, 0.30f, pz + rz * 0.15f, yaw_deg,
-                  0.22f, 0.52f, 0.24f, pants);
-    /* torso */
-    draw_unit_box(px, 0.88f, pz, yaw_deg, 0.56f, 0.62f, 0.38f, coat);
-    /* head */
-    draw_unit_box(px, 1.38f, pz, yaw_deg, 0.40f, 0.38f, 0.40f, skin);
-    /* left arm / right arm, slightly forward */
-    draw_unit_box(px - rx * 0.37f + fx * 0.02f, 0.92f,
-                  pz - rz * 0.37f + fz * 0.02f, yaw_deg,
-                  0.16f, 0.48f, 0.22f, sleeve);
-    draw_unit_box(px + rx * 0.37f + fx * 0.02f, 0.92f,
-                  pz + rz * 0.37f + fz * 0.02f, yaw_deg,
-                  0.16f, 0.48f, 0.22f, sleeve);
-
-    /* Carried lantern frame in the right hand; the additive pass adds its
-     * warm core glow and GX_LIGHT1 casts its local pool of light. */
-    {
-        f32 lx, ly, lz;
-        player_lamp_world(px, pz, yaw, &lx, &ly, &lz);
-        scene_bind(PLATFORM_TEX_WOOD_DARK);
-        draw_unit_box(lx, ly, lz, yaw_deg, PLAYER_LAMP_W, PLAYER_LAMP_H,
-                      PLAYER_LAMP_W, 0xFFFFFFFFu);
-    }
-}
-
-/* Enemy silhouettes (FR-026): body + head for every alive enemy, never culled
- * by light radius; eyes are additive billboards in the additive pass. */
-static void draw_enemies(const ElephantState *es) {
-    u32 i;
-    u32 count = es->enemy_count;
-
-    if (count > (u32)MAX_ENEMIES)
-        count = (u32)MAX_ENEMIES;
-    scene_bind(PLATFORM_TEX_ENEMY);
-    for (i = 0u; i < count; i++) {
-        const Enemy *e = &es->enemies[i];
-        const f32 yaw =
-            visual_unit_f32(visual_hash2(i, ENEMY_YAW_SALT)) * 360.0f;
-
-        if (!e->alive)
-            continue;
-        draw_unit_box(e->x, PLATFORM_ENEMY_BODY_Y, e->z, yaw,
-                      PLATFORM_ENEMY_BODY_SIZE, PLATFORM_ENEMY_BODY_SIZE,
-                      PLATFORM_ENEMY_BODY_SIZE, 0xFFFFFFFFu);
-        draw_unit_box(e->x, PLATFORM_ENEMY_HEAD_Y, e->z, yaw,
-                      PLATFORM_ENEMY_HEAD_SIZE, PLATFORM_ENEMY_HEAD_SIZE,
-                      PLATFORM_ENEMY_HEAD_SIZE, 0xFFFFFFFFu);
-    }
-}
-
-/* Lantern glow billboards (additive pass; visual only). */
-static void draw_decor_glows(void) {
-    u32 i;
-
-    for (i = 0u; i < s_v.decor_count; i++) {
-        const DecorInstance *d = &s_v.decor[i];
-        f32 f, half;
-        u32 alpha;
-
-        if (!d->active || d->kind != (u8)DECOR_LANTERN)
-            continue;
-        f = visual_flicker01(s_v.anim_tick, DECOR_LANTERN_SALT + i);
-        half = 0.42f * d->scale * (0.90f + 0.20f * f);
-        alpha = (u32)(140.0f + 80.0f * f);
-        draw_billboard(d->x, 1.44f * d->scale, d->z, half,
-                       visual_color(VISUAL_ROLE_FIRE_AMBER), alpha);
-    }
-}
-
-/* Enemy ember eyes: always drawn for alive enemies regardless of light
- * radius, offset toward the player so they read as a face. */
-static void draw_enemy_eyes(const ElephantState *es,
-                            const GoldfishContext *gc) {
-    u32 i;
-    u32 count = es->enemy_count;
-
-    if (count > (u32)MAX_ENEMIES)
-        count = (u32)MAX_ENEMIES;
-    for (i = 0u; i < count; i++) {
-        const Enemy *e = &es->enemies[i];
-        f32 dx, dz, len, px, pz, ex, ez, ey, f;
-        u32 alpha;
-
-        if (!e->alive)
-            continue;
-        dx = gc->player.pos_x - e->x;
-        dz = gc->player.pos_z - e->z;
-        len = sqrtf(dx * dx + dz * dz);
-        if (len < 1e-4f) {
-            dx = 0.0f;
-            dz = 1.0f;
-            len = 1.0f;
-        }
-        dx /= len;
-        dz /= len;
-        px = -dz;
-        pz = dx;
-        ex = e->x + dx * 0.24f;
-        ez = e->z + dz * 0.24f;
-        ey = PLATFORM_ENEMY_HEAD_Y + 0.02f;
-        f = visual_flicker01(s_v.anim_tick, ENEMY_EYE_SALT + i);
-        alpha = (u32)(190.0f + 65.0f * f);
-        draw_billboard(ex + px * 0.10f, ey, ez + pz * 0.10f, 0.075f,
-                       visual_color(VISUAL_ROLE_ENEMY_EYES), alpha);
-        draw_billboard(ex - px * 0.10f, ey, ez - pz * 0.10f, 0.075f,
-                       visual_color(VISUAL_ROLE_ENEMY_EYES), alpha);
-    }
-}
-
-/* Player lantern core: small warm additive billboard at the lamp position
- * so the lamp source itself reads visibly brighter, still dimmer/smaller
- * than the campfire halo. Called with TEX_GLOW bound and lighting off. */
-static void draw_player_lamp_glow(const GoldfishContext *gc) {
-    f32 lx, ly, lz;
-    player_lamp_world(gc->player.pos_x, gc->player.pos_z, gc->player.yaw,
-                      &lx, &ly, &lz);
-    const f32 f = visual_flicker01(s_v.anim_tick, PLAYER_LAMP_FLICKER_SALT);
-    draw_billboard(lx, ly, lz,
-                   PLAYER_LAMP_GLOW_HALF * (0.94f + 0.12f * f),
-                   visual_color(VISUAL_ROLE_FIRE_AMBER),
-                   (u32)(120.0f + 70.0f * f));
-}
-
-/* M3 stoke sparks: active, still-living ring-pool particles as additive
- * embers (read-only Goldfish state). */
-static void draw_sparks(const GoldfishContext *gc) {
-    u32 i;
-
-    for (i = 0u; i < (u32)MAX_PARTICLES; i++) {
-        const Spark *s = &gc->sparks[i];
-        if (!s->active || !(s->life_sec > 0.0f))
-            continue;
-        draw_billboard(s->x, s->y, s->z, PLATFORM_SPARK_SIZE,
-                       visual_color(VISUAL_ROLE_FIRE_AMBER), 255u);
-    }
-}
-
-/* Full textured 3D scene (contract §4 steps 4-7). `menu` draws the dedicated
- * campfire diorama only (no session entities; D16). */
-static void draw_textured_scene(const ElephantState *es,
+/* Full textured 3D scene (contract §4 steps 4-7, §5 pass order). `menu`
+ * draws the dedicated campfire diorama + forest backdrop only (no session
+ * entities, D16). Opaque -> smoke alpha -> additive -> 2D UI. */
+static void draw_textured_scene(PlatformDrawCtx *ctx,
+                                const ElephantState *es,
                                 const GoldfishContext *gc, bool menu,
                                 f32 light_intensity) {
-    s_bound_3d = PLATFORM_TEX_COUNT;
+    s_scene_ctx = ctx;
+    ctx->bound_tex = PLATFORM_TEX_COUNT;
 
-    /* Opaque geometry. */
+    /* 1. Opaque pass: ground, campfire, decor, props, hero, enemies. */
     draw_ground();
-    draw_campfire_stones();
-    draw_campfire_logs();
-    draw_decor_opaque();
+    platform_models_campfire_opaque(ctx);
+    platform_models_decor_opaque(ctx, s_v.decor, s_v.decor_count);
     if (!menu) {
-        draw_props(es);
-        draw_player(gc);
-        draw_enemies(es);
+        platform_models_props(ctx, es, gc);
+        platform_models_hero_opaque(ctx, es, gc);
+        platform_models_enemies_opaque(ctx, es);
     }
 
-    /* Emissive/additive effects: unlit, depth-write off, TEX_GLOW bound.
-     * Reset the object view to identity: billboards carry world-space
-     * vertices and must not inherit the last box's modelview. */
+    /* 2. Smoke alpha pass: occluded by opaque geometry, min/source-alpha
+     * blend, depth write off, unlit so smoke never glows orange. */
     scene_lighting_off();
+    begin_smoke_pass();
+    ctx->bound_tex = PLATFORM_TEX_COUNT;
+    platform_models_campfire_smoke(ctx, light_intensity);
+
+    /* 3. Additive pass: unlit, depth-write off, TEX_GLOW/TEX_FLAME bound by
+     * the models module. Ambient/unlit vertex colours pass through. */
     begin_additive_pass();
-    GRRLIB_ObjectView(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                      1.0f, 1.0f, 1.0f);
-    scene_bind(PLATFORM_TEX_GLOW);
-    draw_campfire_flames(light_intensity);
-    draw_campfire_embers(light_intensity);
-    draw_campfire_glow(light_intensity);
-    draw_decor_glows();
+    ctx->bound_tex = PLATFORM_TEX_COUNT;
+    platform_models_campfire_additive(ctx, light_intensity);
+    platform_models_decor_glows(ctx, s_v.decor, s_v.decor_count);
     if (!menu) {
-        draw_player_lamp_glow(gc);
-        draw_enemy_eyes(es, gc);
-        draw_sparks(gc);
+        platform_models_prop_additive(ctx, es, gc);
+        platform_models_hero_glow(ctx, gc);
+        platform_models_enemy_eyes(ctx, es, gc);
+        platform_models_sparks(ctx, gc);
     }
+    s_scene_ctx = NULL;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1052,8 +807,8 @@ static void draw_flat_scene(const ElephantState *es,
 
     /* Ground: M6 tessellated panel rotated flat. */
     GRRLIB_ObjectView(0.0f, 0.0f, 0.0f, -90.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
-    GRRLIB_DrawTessPanel(PLATFORM_GROUND_HALF_EXTENT * 2.0f, 1.0f,
-                         PLATFORM_GROUND_HALF_EXTENT * 2.0f, 1.0f, true,
+    GRRLIB_DrawTessPanel(PLATFORM_GROUND_VISUAL_HALF_EXTENT * 2.0f, 1.0f,
+                         PLATFORM_GROUND_VISUAL_HALF_EXTENT * 2.0f, 1.0f, true,
                          visual_mix_rgba(
                              visual_color(VISUAL_ROLE_AMBIENT_NIGHT),
                              visual_color(VISUAL_ROLE_FIRELIT_GROUND), 72u));
@@ -1114,6 +869,20 @@ static void draw_flat_scene(const ElephantState *es,
                      visual_color(VISUAL_ROLE_WOOD_DARK));
             flat_box(x, 1.45f * s, z, yaw, 0.34f * s, 0.30f * s, 0.34f * s,
                      visual_color(VISUAL_ROLE_FIRE_AMBER));
+            break;
+        case DECOR_FALLEN_LOG:
+            flat_box(x, 0.19f * s, z, yaw, 1.10f * s, 0.34f * s, 0.34f * s,
+                     visual_color(VISUAL_ROLE_BARK));
+            break;
+        case DECOR_FERN:
+            flat_box(x, 0.22f * s, z, yaw, 0.40f * s, 0.44f * s, 0.40f * s,
+                     visual_color(VISUAL_ROLE_UNDERSTORY));
+            break;
+        case DECOR_RIDGE:
+            flat_box(x, 1.55f * s, z, yaw, 0.52f * s, 3.10f * s, 0.52f * s,
+                     visual_color(VISUAL_ROLE_FOREST_RIDGE));
+            flat_box(x, 4.10f * s, z, yaw, 3.20f * s, 4.60f * s, 3.20f * s,
+                     visual_color(VISUAL_ROLE_FOREST_RIDGE));
             break;
         default:
             break;
@@ -1189,26 +958,64 @@ static void ui_text_centered(int cx, int y, const char *text, u32 scale,
     platform_ui_text(cx - (int)(w / 2u), y, text, scale, color);
 }
 
-/* Food-service? no: shared row panel for pause/game-over items. */
+/* Mode line text is always derived from read-only game_mode_info(es->mode);
+ * the helper only prefixes the presentation label "MODE: ". */
+#define UI_MODE_TEXT_CAP 32u
+static void ui_mode_text(char *out, u32 cap, const GameModeInfo *info) {
+    static const char prefix[] = "MODE: ";
+    const char *name = (info != NULL) ? info->name : "";
+    u32 n = 0u;
+
+    if (out == NULL || cap == 0u)
+        return;
+    for (u32 i = 0u; prefix[i] != '\0' && n + 1u < cap; i++)
+        out[n++] = prefix[i];
+    for (u32 i = 0u; name[i] != '\0' && n + 1u < cap; i++)
+        out[n++] = name[i];
+    out[n] = '\0';
+}
+
+/* Shared ember-lit row for pause/game-over items: accent border + 4 px left
+ * bar when selected, warm UI_PANEL_EDGE border otherwise. */
 static void ui_item_row(int x, int y, int w, bool selected, const char *label) {
     const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
-    const u32 track = visual_color(VISUAL_ROLE_UI_TRACK);
-    const u32 panel = visual_color(VISUAL_ROLE_UI_PANEL);
     const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
 
-    platform_ui_panel(x, y, w, UI_ROW_H, panel, selected ? accent : track);
+    platform_ui_ember_panel(x, y, w, UI_ROW_H, selected);
     if (selected)
-        platform_ui_panel(x, y, 4, UI_ROW_H, accent, accent);
+        platform_ui_solid_rect(x, y, 4, UI_ROW_H, accent);
     ui_text_centered(x + w / 2, y + 7, label, 2u, selected ? accent : cream);
 }
 
-/* PLAYING HUD: fuel bar top-center, timer/best top-right, carried
- * bottom-left, compass bottom-center when far from the fire. */
+/* Shared ember-lit card: 6 px selected left accent bar inside the skin. */
+static void ui_mode_card(int x, int y, int w, int h, bool selected,
+                         const char *name, const char *desc,
+                         const char *best) {
+    const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
+    const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
+    const u32 muted = PLATFORM_OVERLAY_MUTED_COLOR;
+
+    platform_ui_ember_panel(x, y, w, h, selected);
+    if (selected)
+        platform_ui_solid_rect(x, y, 6, h, accent);
+    platform_ui_text(x + 24, y + 10, name, 2u, selected ? accent : cream);
+    platform_ui_text(x + 24, y + 34, desc, 1u, muted);
+    platform_ui_text(x + 24, y + 52, best, 1u, cream);
+}
+
+/* PLAYING HUD: bordered fuel bar top-center, timer/best top-right, WOOD
+ * caption + carried bottom-left, compass bottom-center. Prompt (y=392) and
+ * feedback (y=366) slots stay clear for Stage 3. */
 static void draw_ui_hud(const ElephantState *es, const GoldfishContext *gc) {
     HudSnapshot snap;
     const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
     const u32 track = visual_color(VISUAL_ROLE_UI_TRACK);
+    const u32 edge = visual_color(VISUAL_ROLE_UI_PANEL_EDGE);
+    const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
     const u32 amber = visual_color(VISUAL_ROLE_FIRE_AMBER);
+    const u32 muted = PLATFORM_OVERLAY_MUTED_COLOR;
+    const GameModeInfo *info = game_mode_info(es->mode);
+    char mode_text[UI_MODE_TEXT_CAP];
     VisualCompass compass;
     f32 bar_t = 0.0f;
     u32 w;
@@ -1216,13 +1023,22 @@ static void draw_ui_hud(const ElephantState *es, const GoldfishContext *gc) {
 
     hud_snapshot_build_gc(es, gc, &snap);
 
+    ui_mode_text(mode_text, (u32)sizeof mode_text, info);
+    platform_ui_text(16, 16, mode_text, 2u, cream);
+    platform_ui_solid_rect(16, 31, (int)platform_ui_text_width(mode_text, 2u),
+                           2, accent);
+
     if (es->balance.campfire_light_intensity_max > 0.0f) {
         bar_t = gc->campfire_light.intensity /
                 es->balance.campfire_light_intensity_max;
     }
-    platform_ui_bar(PLATFORM_HUD_FUEL_BAR_X, PLATFORM_HUD_FUEL_BAR_Y,
-                    PLATFORM_HUD_BAR_W, PLATFORM_HUD_FUEL_BAR_H, bar_t,
-                    track, amber);
+    platform_ui_panel(PLATFORM_HUD_FUEL_BAR_X, PLATFORM_HUD_FUEL_BAR_Y,
+                      PLATFORM_HUD_BAR_W, PLATFORM_HUD_FUEL_BAR_H,
+                      track, edge);
+    platform_ui_bar(PLATFORM_HUD_FUEL_BAR_X + 1,
+                    PLATFORM_HUD_FUEL_BAR_Y + 1,
+                    PLATFORM_HUD_BAR_W - 2,
+                    PLATFORM_HUD_FUEL_BAR_H - 2, bar_t, track, amber);
 
     w = platform_ui_text_width(snap.fuel_text, 1u);
     x = PLATFORM_HUD_FUEL_BAR_X + (PLATFORM_HUD_BAR_W - (int)w) / 2;
@@ -1234,7 +1050,30 @@ static void draw_ui_hud(const ElephantState *es, const GoldfishContext *gc) {
     w = platform_ui_text_width(snap.best_text, 1u);
     platform_ui_text(UI_RIGHT_X - (int)w, 30, snap.best_text, 1u, cream);
 
-    platform_ui_text(16, 448, snap.carried_text, 1u, cream);
+    platform_ui_text(16, 434, "WOOD", 1u, muted);
+    /* M9: warm highlight on the carried readout while the pickup flash runs;
+     * the text itself still comes from hud_snapshot_build_gc (same frame). */
+    platform_ui_text(16, 448, snap.carried_text, 1u,
+                     (gc->feedback.pickup_flash_ticks > 0u) ? accent : cream);
+
+    /* M9 prompt slot (y=392): read-only core target helper, hidden if NULL. */
+    WoodInteractTarget target;
+    wood_interact_target(es, gc, gc->player.pos_x, gc->player.pos_z, &target);
+    if (target.prompt != NULL) {
+        const u32 prompt_col =
+            (target.action == (u32)WOOD_ACTION_NONE) ? accent : cream;
+        ui_text_centered(PLATFORM_SCREEN_W / 2, 392, target.prompt, 2u,
+                         prompt_col);
+    }
+
+    /* M9 feedback slot (y=366): at most one string, deterministic priority
+     * STOLEN! > STOKED > +1 WOOD, hidden when all flash timers are zero. */
+    if (gc->feedback.theft_flash_ticks > 0u)
+        ui_text_centered(PLATFORM_SCREEN_W / 2, 366, "STOLEN!", 2u, accent);
+    else if (gc->feedback.stoke_flash_ticks > 0u)
+        ui_text_centered(PLATFORM_SCREEN_W / 2, 366, "STOKED", 2u, accent);
+    else if (gc->feedback.pickup_flash_ticks > 0u)
+        ui_text_centered(PLATFORM_SCREEN_W / 2, 366, "+1 WOOD", 2u, cream);
 
     compass = visual_compass(gc->player.pos_x, gc->player.pos_z,
                              0.0f, 0.0f,
@@ -1243,19 +1082,16 @@ static void draw_ui_hud(const ElephantState *es, const GoldfishContext *gc) {
                         PLATFORM_COMPASS_SIZE, compass);
 }
 
-/* MODE_SELECT overlay: title, subtitle, three mode cards, highlight, bests. */
+/* MODE_SELECT overlay: title, subtitle, three ember-skin cards, bests, hint. */
 static void draw_ui_menu(const ElephantState *es, const GoldfishContext *gc) {
     const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
-    const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
-    const u32 panel = visual_color(VISUAL_ROLE_UI_PANEL);
-    const u32 track = visual_color(VISUAL_ROLE_UI_TRACK);
     const u32 muted = PLATFORM_OVERLAY_MUTED_COLOR;
     const u32 mode_sel = gc->flow.mode_index;
     u32 m;
 
-    platform_ui_panel(PLATFORM_MENU_PANEL_X, PLATFORM_MENU_PANEL_Y,
-                      PLATFORM_MENU_PANEL_W, PLATFORM_MENU_PANEL_H,
-                      panel, track);
+    platform_ui_ember_panel(PLATFORM_MENU_PANEL_X, PLATFORM_MENU_PANEL_Y,
+                            PLATFORM_MENU_PANEL_W, PLATFORM_MENU_PANEL_H,
+                            false);
     ui_text_centered(PLATFORM_SCREEN_W / 2, PLATFORM_MENU_TITLE_Y,
                      "NIGHT FIRE", MENU_TITLE_SCALE, cream);
     ui_text_centered(PLATFORM_SCREEN_W / 2, MENU_SUBTITLE_Y,
@@ -1269,54 +1105,59 @@ static void draw_ui_menu(const ElephantState *es, const GoldfishContext *gc) {
         char best[HUD_TEXT_BEST];
 
         hud_format_best(es->best_times[m], best, HUD_TEXT_BEST);
-        platform_ui_panel(cx, cy, PLATFORM_MENU_CARD_W, PLATFORM_MENU_CARD_H,
-                          panel, sel ? accent : track);
-        if (sel) {
-            platform_ui_panel(cx, cy, 6, PLATFORM_MENU_CARD_H, accent, accent);
-        }
-        platform_ui_text(cx + 24, cy + 10, info->name, 2u,
-                         sel ? accent : cream);
-        platform_ui_text(cx + 24, cy + 34, info->description, 1u, muted);
-        platform_ui_text(cx + 24, cy + 52, best, 1u, cream);
+        ui_mode_card(cx, cy, PLATFORM_MENU_CARD_W, PLATFORM_MENU_CARD_H, sel,
+                     info->name, info->description, best);
     }
 
     ui_text_centered(PLATFORM_SCREEN_W / 2, (int)MENU_HINT_Y,
                      "D-Pad: Select   A: Start", 1u, muted);
 }
 
-/* PAUSED overlay: dim + panel + four items with highlight. */
-static void draw_ui_pause(const GoldfishContext *gc) {
+/* PAUSED overlay: dim + ember panel + mode line + four item rows + hint. */
+static void draw_ui_pause(const ElephantState *es, const GoldfishContext *gc) {
     const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
-    const u32 panel = visual_color(VISUAL_ROLE_UI_PANEL);
-    const u32 track = visual_color(VISUAL_ROLE_UI_TRACK);
+    const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
+    const u32 muted = PLATFORM_OVERLAY_MUTED_COLOR;
+    const GameModeInfo *info = game_mode_info(es->mode);
     const int row_x = PLATFORM_PAUSE_PANEL_X + 20;
     const int row_w = PLATFORM_PAUSE_PANEL_W - 40;
+    char mode_text[UI_MODE_TEXT_CAP];
+    u32 mw;
     u32 i;
 
     platform_ui_panel(0, 0, PLATFORM_SCREEN_W, PLATFORM_SCREEN_H,
                       PLATFORM_OVERLAY_DIM_COLOR, PLATFORM_OVERLAY_DIM_COLOR);
-    platform_ui_panel(PLATFORM_PAUSE_PANEL_X, PLATFORM_PAUSE_PANEL_Y,
-                      PLATFORM_PAUSE_PANEL_W, PLATFORM_PAUSE_PANEL_H,
-                      panel, track);
+    platform_ui_ember_panel(PLATFORM_PAUSE_PANEL_X, PLATFORM_PAUSE_PANEL_Y,
+                            PLATFORM_PAUSE_PANEL_W, PLATFORM_PAUSE_PANEL_H,
+                            false);
     ui_text_centered(PLATFORM_SCREEN_W / 2, (int)PAUSE_TITLE_Y,
                      "PAUSED", 3u, cream);
+
+    ui_mode_text(mode_text, (u32)sizeof mode_text, info);
+    mw = platform_ui_text_width(mode_text, 2u);
+    ui_text_centered(PLATFORM_SCREEN_W / 2, (int)PAUSE_MODE_Y,
+                     mode_text, 2u, cream);
+    platform_ui_solid_rect(PLATFORM_SCREEN_W / 2 - (int)(mw / 2u),
+                           (int)PAUSE_MODE_Y + 15, (int)mw, 2, accent);
 
     for (i = 0u; i < GAME_PAUSE_ITEM_COUNT; i++) {
         const int y = (int)PAUSE_ITEM_Y0 + (int)i * (int)PAUSE_ITEM_GAP;
         const bool sel = (gc->flow.pause_index == i);
         ui_item_row(row_x, y - 4, row_w, sel, game_flow_pause_item_label(i));
     }
+
+    ui_text_centered(PLATFORM_SCREEN_W / 2, 338,
+                     "D-Pad: Select   A: Confirm", 1u, muted);
 }
 
-/* GAME_OVER overlay: dim + panel + final time/mode/best + NEW RECORD + items. */
+/* GAME_OVER overlay: dim + ember panel + final time/mode/best + record +
+ * two item rows + confirm hint. */
 static void draw_ui_game_over(const ElephantState *es,
                               const GoldfishContext *gc) {
     HudSnapshot snap;
     const GameModeInfo *info = game_mode_info(es->mode);
     const u32 cream = visual_color(VISUAL_ROLE_UI_CREAM);
     const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
-    const u32 panel = visual_color(VISUAL_ROLE_UI_PANEL);
-    const u32 track = visual_color(VISUAL_ROLE_UI_TRACK);
     const u32 muted = PLATFORM_OVERLAY_MUTED_COLOR;
     const int label_x = PLATFORM_GAMEOVER_PANEL_X + 24;
     const int value_x = PLATFORM_GAMEOVER_PANEL_X + 150;
@@ -1328,17 +1169,18 @@ static void draw_ui_game_over(const ElephantState *es,
 
     platform_ui_panel(0, 0, PLATFORM_SCREEN_W, PLATFORM_SCREEN_H,
                       PLATFORM_OVERLAY_DIM_COLOR, PLATFORM_OVERLAY_DIM_COLOR);
-    platform_ui_panel(PLATFORM_GAMEOVER_PANEL_X, PLATFORM_GAMEOVER_PANEL_Y,
-                      PLATFORM_GAMEOVER_PANEL_W, PLATFORM_GAMEOVER_PANEL_H,
-                      panel, track);
+    platform_ui_ember_panel(PLATFORM_GAMEOVER_PANEL_X,
+                            PLATFORM_GAMEOVER_PANEL_Y,
+                            PLATFORM_GAMEOVER_PANEL_W,
+                            PLATFORM_GAMEOVER_PANEL_H, false);
     ui_text_centered(PLATFORM_SCREEN_W / 2, (int)OVER_TITLE_Y,
                      "GAME OVER", 3u, cream);
 
-    platform_ui_text(label_x, (int)OVER_TIME_Y + 4, "TIME", 1u, muted);
-    platform_ui_text(value_x, (int)OVER_TIME_Y - 2, snap.timer_text, 2u, cream);
-    platform_ui_text(label_x, (int)OVER_MODE_Y + 4, "MODE", 1u, muted);
-    platform_ui_text(value_x, (int)OVER_MODE_Y - 2, info->name, 2u, cream);
-    platform_ui_text(label_x, (int)OVER_BEST_Y, snap.best_text, 1u, cream);
+    platform_ui_text(label_x, (int)OVER_TIME_Y, "TIME", 2u, muted);
+    platform_ui_text(value_x, (int)OVER_TIME_Y, snap.timer_text, 2u, cream);
+    platform_ui_text(label_x, (int)OVER_MODE_Y, "MODE", 2u, muted);
+    platform_ui_text(value_x, (int)OVER_MODE_Y, info->name, 2u, cream);
+    platform_ui_text(label_x, (int)OVER_BEST_Y, snap.best_text, 2u, cream);
 
     if (gc->flow.new_record != 0u) {
         ui_text_centered(PLATFORM_SCREEN_W / 2, (int)OVER_RECORD_Y,
@@ -1351,6 +1193,9 @@ static void draw_ui_game_over(const ElephantState *es,
         ui_item_row(row_x, y - 4, row_w, sel,
                     game_flow_gameover_item_label(i));
     }
+
+    ui_text_centered(PLATFORM_SCREEN_W / 2, 380,
+                     "D-Pad: Select   A: Confirm", 1u, muted);
 }
 
 static void draw_ui_overlay(const ElephantState *es,
@@ -1358,7 +1203,7 @@ static void draw_ui_overlay(const ElephantState *es,
     if (screen == (u32)GAME_SCREEN_PLAYING) {
         draw_ui_hud(es, gc);
     } else if (screen == (u32)GAME_SCREEN_PAUSED) {
-        draw_ui_pause(gc);
+        draw_ui_pause(es, gc);
     } else if (screen == (u32)GAME_SCREEN_GAME_OVER) {
         draw_ui_game_over(es, gc);
     } else {
@@ -1477,14 +1322,16 @@ static void draw_fallback_game_over(const GoldfishContext *gc) {
     const u32 accent = visual_color(VISUAL_ROLE_UI_ACCENT);
     const int row_x = PLATFORM_GAMEOVER_PANEL_X + 20;
     const int row_w = PLATFORM_GAMEOVER_PANEL_W - 40;
+    /* M9 textured game-over panel grew upward, but the primitive fallback
+     * geometry stays at the accepted M8 size (contract §3 unchanged). */
+    const int panel_y = 100;
+    const int panel_h = 280;
     u32 i;
 
     draw_rect_2d(0.0f, 0.0f, (f32)PLATFORM_SCREEN_W,
                  (f32)PLATFORM_SCREEN_H, PLATFORM_OVERLAY_DIM_COLOR);
-    draw_rect_2d((f32)PLATFORM_GAMEOVER_PANEL_X,
-                 (f32)PLATFORM_GAMEOVER_PANEL_Y,
-                 (f32)PLATFORM_GAMEOVER_PANEL_W,
-                 (f32)PLATFORM_GAMEOVER_PANEL_H, panel);
+    draw_rect_2d((f32)PLATFORM_GAMEOVER_PANEL_X, (f32)panel_y,
+                 (f32)PLATFORM_GAMEOVER_PANEL_W, (f32)panel_h, panel);
     if (gc->flow.new_record != 0u) {
         draw_rect_2d((f32)(PLATFORM_GAMEOVER_PANEL_X + 60),
                      (f32)OVER_RECORD_Y, 220.0f, 14.0f, accent);
@@ -1683,6 +1530,16 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
     /* Billboard basis from the tick-updated camera pose (derived cache). */
     camera_basis_refresh();
 
+    PlatformDrawCtx draw_ctx;
+    platform_mesh_ctx_init(&draw_ctx, s_v.anim_tick,
+                           s_v.cam_x, s_v.cam_y, s_v.cam_z,
+                           s_cam_right_x, s_cam_right_y, s_cam_right_z,
+                           s_cam_up_x, s_cam_up_y, s_cam_up_z);
+    draw_ctx.textured = s_v.textures_ok;
+    draw_ctx.walk_phase = s_v.walk_phase;
+    draw_ctx.player_x = gc->player.pos_x;
+    draw_ctx.player_z = gc->player.pos_z;
+
     /* ---- 3D pass (contract §4 steps 1-7) -------------------------------- */
     GRRLIB_Camera3dSettings(s_v.cam_x, s_v.cam_y, s_v.cam_z,
                             0.0f, 1.0f, 0.0f,
@@ -1695,7 +1552,7 @@ void platform_render_frame(const ElephantState *es, const GoldfishContext *gc) {
                    gc->player.pos_x, gc->player.pos_z, gc->player.yaw);
     begin_opaque_pass();
     if (s_v.textures_ok) {
-        draw_textured_scene(es, gc, menu, light_intensity);
+        draw_textured_scene(&draw_ctx, es, gc, menu, light_intensity);
     } else {
         draw_flat_scene(es, gc, menu);
     }

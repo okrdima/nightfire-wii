@@ -28,16 +28,16 @@ BalanceConfig balance_config_for_mode(GameMode mode) {
 
     switch ((u32)mode) {
     case GAME_MODE_CHILL:
-        cfg.base_drain_per_sec = 0.5f;
-        cfg.difficulty_factor = 0.025f;
+        cfg.base_drain_per_sec = 0.40f;
+        cfg.difficulty_factor = 0.020f;
         cfg.enemy_count = 0u;
         break;
     case GAME_MODE_HARDCORE:
-        cfg.base_drain_per_sec = 1.5f;
-        cfg.difficulty_factor = 0.075f;
-        cfg.enemy_count = 8u;
-        cfg.enemy_approach_rate_min = 0.25f;
-        cfg.enemy_approach_rate_max = 2.5f;
+        cfg.base_drain_per_sec = 1.60f;
+        cfg.difficulty_factor = 0.090f;
+        cfg.enemy_count = 10u;
+        cfg.enemy_approach_rate_min = 0.35f;
+        cfg.enemy_approach_rate_max = 2.80f;
         break;
     case GAME_MODE_SURVIVAL:
     default:

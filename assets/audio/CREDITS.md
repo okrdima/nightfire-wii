@@ -26,10 +26,14 @@ looping are applied by the baker, not in these files.
 | `stoke.wav` | one-shot cue | 3.2 s | −2.7 dB | freesound.org, CC0 |
 | `enemy_hiss.wav` | one-shot cue (whole) | 2.0 s | +7.5 dB | freesound.org, CC0 |
 | `fire_out.wav` | one-shot cue (whole) | 0.99 s | +8.7 dB | freesound.org, CC0 |
+| `theft.wav` | one-shot theft cue (M9) | edited excerpt of `enemy_hiss.wav`: 0.16–0.44 s, 1.27x pitch-up (0.218 s), 4 ms attack + exponential decay | +8.9 dB to −3.0 dBFS | derived from `enemy_hiss.wav` (freesound.org, CC0) |
 
 ## License
 
-All six recordings are Creative Commons Zero (CC0 / public domain),
+All seven recordings are Creative Commons Zero (CC0 / public domain),
 confirmed by the project owner at integration time (downloaded from
 freesound.org). CC0 permits any use without attribution; the credits
-above are recorded for provenance only.
+above are recorded for provenance only. `theft.wav` is derived solely from
+the CC0 `enemy_hiss.wav` recording (same trim/peak/afconvert chain, no
+third-party asset added) and is a short one-shot cue distinct from the
+continuous proximity hiss.

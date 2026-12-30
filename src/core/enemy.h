@@ -33,9 +33,12 @@ typedef struct Enemy {
 } Enemy;
 
 typedef struct EnemyTickResult {
-    u8  contact;        /* 1 if any alive enemy is within reach at fuel <= fuel_min */
-    u32 alive_count;    /* alive enemies after the step */
-    u32 harass_count;   /* alive enemies within reach of the player after step */
+    u32 alive_count;    /* unchanged: alive enemies after the step */
+    u32 harass_count;   /* unchanged: alive enemies within reach of the player */
+    u32 catch_slot;     /* lowest alive slot within player reach; 0xFFFFFFFFu none */
+    u8  contact;        /* unchanged: any alive enemy within reach at fuel <= fuel_min */
+    u8  player_catch;   /* 1 if any alive enemy is within reach of the player */
+    u8  pad[2];         /* explicit padding; zero */
 } EnemyTickResult;
 
 /* Extra campfire fuel drained by `harass_count` enemies during one tick.
