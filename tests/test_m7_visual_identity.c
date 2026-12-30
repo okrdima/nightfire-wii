@@ -17,8 +17,8 @@
 /* ---- visual_theme ------------------------------------------------------- */
 
 TEST(test_palette_exact_values_and_pins) {
-    ASSERT_EQ_INT(17, VISUAL_ROLE_COUNT);
-    ASSERT_EQ_INT(68, (int)sizeof(VisualPalette));
+    ASSERT_EQ_INT(36, VISUAL_ROLE_COUNT);
+    ASSERT_EQ_INT(144, (int)sizeof(VisualPalette));
 
     const VisualPalette *p = visual_palette();
     ASSERT_TRUE(p != NULL);
@@ -29,7 +29,12 @@ TEST(test_palette_exact_values_and_pins) {
         0xFF7A2FFF, 0xFFB347FF, 0xFFE08AFF, 0x6B4226FF,
         0x3B2416FF, 0x4A4F55FF, 0xE7834FFF, 0x090A12FF,
         0xFF5A2AFF, 0xF2E6C8FF, 0xE7834FFF, 0x0B1018D9,
-        0x1B2430FF
+        0x1B2430FF,
+        0xD96B2BFF, 0xE8B56AFF, 0x4B4B33FF, 0x2B1D14FF,
+        0x6E4B2AFF, 0xC9B48CFF, 0xC98F6BFF, 0x7E3A1CFF,
+        0x2A2E3AFF, 0x161A24FF, 0x244230FF, 0x132A20FF,
+        0x33241AFF, 0x1E1B1DFF, 0x6B707AFF,
+        0x0E1A20FF, 0x1C3A2AFF, 0xE9D3A1FF, 0x8C4A28FF
     };
     for (int i = 0; i < VISUAL_ROLE_COUNT; i++) {
         ASSERT_EQ_U32(expected[i], p->rgba[i]);
@@ -273,8 +278,9 @@ static StaticProp make_prop(f32 x, f32 z, u16 kind, u8 active) {
 }
 
 TEST(test_decor_pins_and_determinism) {
-    ASSERT_EQ_INT(96, MAX_DECOR);
-    ASSERT_EQ_INT(72, DECOR_TARGET_COUNT);
+    ASSERT_EQ_INT(192, MAX_DECOR);
+    ASSERT_EQ_INT(180, DECOR_TARGET_COUNT);
+    ASSERT_EQ_INT(9, DECOR_KIND_COUNT);
     ASSERT_EQ_INT(20, (int)sizeof(DecorInstance));
     ASSERT_EQ_F(6.0, DECOR_INNER_CLEAR_RADIUS);
     ASSERT_EQ_F(2.5, DECOR_PROP_CLEARANCE);
@@ -322,6 +328,15 @@ TEST(test_decor_invariants_bounds_props_spacing) {
         if (!d[i].active)
             continue;
         active_count++;
+        /* Yaw 0..360 and scale 0.5..1.4 (ridge included). */
+        ASSERT_TRUE(d[i].yaw_deg >= 0.0f && d[i].yaw_deg <= 360.0f);
+        ASSERT_TRUE(d[i].scale >= 0.5f - 1e-5f &&
+                    d[i].scale <= 1.4f + 1e-5f);
+        /* M9: distant ridge silhouettes are intentionally outside playable
+         * bounds and exempt from keep-out/prop-clearance/1.6 spacing; their
+         * own annulus/3.0-spacing invariants are covered by test_m9_polish. */
+        if (d[i].kind == (u8)DECOR_RIDGE)
+            continue;
         /* Bounds. */
         ASSERT_TRUE(d[i].x >= -limit - 1e-4f && d[i].x <= limit + 1e-4f);
         ASSERT_TRUE(d[i].z >= -limit - 1e-4f && d[i].z <= limit + 1e-4f);
@@ -329,10 +344,6 @@ TEST(test_decor_invariants_bounds_props_spacing) {
         ASSERT_TRUE(d[i].x * d[i].x + d[i].z * d[i].z >=
                     DECOR_INNER_CLEAR_RADIUS * DECOR_INNER_CLEAR_RADIUS -
                         1e-4f);
-        /* Yaw 0..360 and scale 0.5..1.4. */
-        ASSERT_TRUE(d[i].yaw_deg >= 0.0f && d[i].yaw_deg <= 360.0f);
-        ASSERT_TRUE(d[i].scale >= 0.5f - 1e-5f &&
-                    d[i].scale <= 1.4f + 1e-5f);
         /* Prop clearance. */
         for (u32 p = 0u; p < 16u; p++) {
             if (!props[p].active)
@@ -342,9 +353,9 @@ TEST(test_decor_invariants_bounds_props_spacing) {
             ASSERT_TRUE(dx * dx + dz * dz >=
                         DECOR_PROP_CLEARANCE * DECOR_PROP_CLEARANCE - 1e-3f);
         }
-        /* Spacing against every earlier active instance. */
+        /* Spacing against every earlier active non-ridge instance. */
         for (u32 k = 0u; k < i; k++) {
-            if (!d[k].active)
+            if (!d[k].active || d[k].kind == (u8)DECOR_RIDGE)
                 continue;
             f32 dx = d[i].x - d[k].x;
             f32 dz = d[i].z - d[k].z;
