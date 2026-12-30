@@ -17,8 +17,8 @@ BalanceConfig balance_config_default(void) {
     cfg.fuel_start = 100.0f;
     cfg.fuel_min = 0.0f;
     cfg.fuel_max = 100.0f;
-    cfg.base_drain_per_sec = 1.0f;
-    cfg.difficulty_factor = 0.05f;
+    cfg.base_drain_per_sec = 0.85f;
+    cfg.difficulty_factor = 0.035f;
     cfg.campfire_light_radius_max = 18.0f;
     cfg.campfire_light_intensity_max = 1.0f;
     cfg.carry_limit = 3u;
@@ -40,12 +40,12 @@ BalanceConfig balance_config_default(void) {
     cfg.spark_gravity = 9.0f;
     cfg.spark_spawn_radius = 0.35f;
     cfg.spark_spawn_y = 0.30f;
-    /* M4 enemy/flashlight/audio tunables (research D10). */
-    cfg.enemy_count = 3u;
+    /* M4 enemy/flashlight/audio tunables (research D10/M9). */
+    cfg.enemy_count = 4u;
     cfg.enemy_spawn_min_radius = 20.0f;
     cfg.enemy_spawn_max_radius = 28.0f;
-    cfg.enemy_approach_rate_min = 0.15f;
-    cfg.enemy_approach_rate_max = 2.0f;
+    cfg.enemy_approach_rate_min = 0.20f;
+    cfg.enemy_approach_rate_max = 2.20f;
     cfg.enemy_reach_radius = 1.5f;
     cfg.enemy_light_mode = 0u;
     cfg.enemy_worst_case_sec = 60.0f;
@@ -65,6 +65,9 @@ BalanceConfig balance_config_default(void) {
     cfg.dash_cooldown_ticks = 120u;
     cfg.swing_accel_threshold_g = 1.6f;
     cfg.swing_debounce_ticks = 18u;
+    /* M9 theft/feedback tunables (FR-087/FR-088). */
+    cfg.theft_protection_ticks = 120u;
+    cfg.feedback_flash_ticks = 30u;
     return cfg;
 }
 

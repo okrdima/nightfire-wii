@@ -42,6 +42,16 @@ typedef struct PlayerTransform {
     bool aim_valid;     /* mirrors SimInput.aim_valid after projection */
 } PlayerTransform;
 
+/* M9: transient interaction feedback/theft timers (never persisted). */
+typedef struct FeedbackState {
+    u32 theft_cooldown_ticks; /* remaining protection window; 0 = armed */
+    u32 theft_flash_ticks;    /* remaining STOLEN! display */
+    u32 pickup_flash_ticks;   /* remaining +1 WOOD display */
+    u32 stoke_flash_ticks;    /* remaining STOKED display */
+    u32 total_stolen;         /* successful thefts this session */
+    u32 last_theft_enemy;     /* slot of last thief; 0xFFFFFFFFu = none */
+} FeedbackState;
+
 typedef struct GoldfishContext {
     SimInput        input_history[INPUT_HISTORY]; /* ~0.53 s at 60 Hz (M3 gestures) */
     u32             input_head;                   /* ring write index */
@@ -64,6 +74,8 @@ typedef struct GoldfishContext {
     /* M6: transient screen/menu flow and control cooldowns (never persisted). */
     GameFlowState   flow;
     ControlsState   controls;
+    /* M9: transient feedback/theft timers at offset 5988 (total 6016). */
+    FeedbackState   feedback;
 } GoldfishContext;
 
 /* Zero/initialize the whole context for a new session. After this call no

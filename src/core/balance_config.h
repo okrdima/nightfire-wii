@@ -20,8 +20,8 @@ typedef struct BalanceConfig {
     f32 player_speed_units_per_sec; /* 8.0f                      */
     f32 world_half_size;            /* 30.0f                     */
     f32 fuel_start, fuel_min, fuel_max;   /* 100, 0, 100         */
-    f32 base_drain_per_sec;         /* 1.0f   (M2)               */
-    f32 difficulty_factor;          /* 0.05f  (M2)               */
+    f32 base_drain_per_sec;         /* 0.85f  (M2/M9)            */
+    f32 difficulty_factor;          /* 0.035f (M2/M9)            */
     f32 campfire_light_radius_max;  /* 18.0f  (M2, D3)           */
     f32 campfire_light_intensity_max; /* 1.0f (M2, D3)           */
     u32 carry_limit;                /* 3      (M3)               */
@@ -45,12 +45,12 @@ typedef struct BalanceConfig {
     f32 spark_gravity;              /* 9.0f   units/sec^2         */
     f32 spark_spawn_radius;         /* 0.35f  horizontal jitter   */
     f32 spark_spawn_y;              /* 0.30f  spawn height        */
-    /* M4 enemy threat tunables (FR-022/FR-023, research D10). */
-    u32 enemy_count;                /* 3      desired enemies     */
+    /* M4 enemy threat tunables (FR-022/FR-023, research D10/M9). */
+    u32 enemy_count;                /* 4      desired enemies     */
     f32 enemy_spawn_min_radius;     /* 20.0f  inner annulus       */
     f32 enemy_spawn_max_radius;     /* 28.0f  outer annulus       */
-    f32 enemy_approach_rate_min;    /* 0.15f  units/sec at fuel_max */
-    f32 enemy_approach_rate_max;    /* 2.0f   units/sec at fuel_min */
+    f32 enemy_approach_rate_min;    /* 0.20f  units/sec at fuel_max */
+    f32 enemy_approach_rate_max;    /* 2.20f  units/sec at fuel_min */
     f32 enemy_reach_radius;         /* 1.5f   campfire contact     */
     u32 enemy_light_mode;           /* 0      repel, 1 = destroy   */
     f32 enemy_worst_case_sec;       /* 60.0f  SC-013 bound         */
@@ -72,6 +72,9 @@ typedef struct BalanceConfig {
     u32 dash_cooldown_ticks;        /* 120u   2.0 s at 60 Hz      */
     f32 swing_accel_threshold_g;    /* 1.6f   |accel| threshold   */
     u32 swing_debounce_ticks;       /* 18u    0.3 s at 60 Hz      */
+    /* M9 theft/feedback tunables (FR-087/FR-088; 212 -> 220 bytes). */
+    u32 theft_protection_ticks;     /* 120u   2.0 s theft window  */
+    u32 feedback_flash_ticks;       /* 30u    0.5 s HUD feedback  */
 } BalanceConfig;
 
 /* Returns the frozen default table (research D4). Pure, returns by value. */

@@ -139,3 +139,16 @@ f32 visual_fade_in(u32 tick, u32 duration_ticks) {
         t = 1.0f;
     return t;
 }
+
+u32 visual_bundle_sticks(u32 carried_count, u32 carry_limit) {
+    if (carried_count == 0u || carry_limit == 0u)
+        return 0u;
+    const u32 carried = (carried_count < carry_limit) ? carried_count
+                                                       : carry_limit;
+    /* M9 (contract core-api §7): carry limits up to 4 show the exact stick
+     * count (default limit 3 -> 0/1/2/3); larger limits map 1..4. */
+    if (carry_limit <= 4u)
+        return carried;
+    const u64 num = (u64)(carried - 1u) * 3u;
+    return 1u + (u32)(num / (u64)(carry_limit - 1u));
+}

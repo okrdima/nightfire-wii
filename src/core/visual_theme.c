@@ -18,7 +18,26 @@ static const VisualPalette k_palette = {{
     0xF2E6C8FF, /* UI_CREAM          */
     0xE7834FFF, /* UI_ACCENT         */
     0x0B1018D9, /* UI_PANEL           */
-    0x1B2430FF  /* UI_TRACK           */
+    0x1B2430FF, /* UI_TRACK           */
+    0xD96B2BFF, /* HERO_PARKA         */
+    0xE8B56AFF, /* HERO_COLLAR        */
+    0x4B4B33FF, /* HERO_TROUSER       */
+    0x2B1D14FF, /* HERO_BOOT          */
+    0x6E4B2AFF, /* HERO_PACK          */
+    0xC9B48CFF, /* HERO_BEDROLL       */
+    0xC98F6BFF, /* HERO_SKIN          */
+    0x7E3A1CFF, /* HERO_CAP           */
+    0x2A2E3AFF, /* ENEMY_STONE        */
+    0x161A24FF, /* ENEMY_STONE_DARK   */
+    0x244230FF, /* PINE_LIGHT         */
+    0x132A20FF, /* PINE_DARK          */
+    0x33241AFF, /* BARK               */
+    0x1E1B1DFF, /* ASH                */
+    0x6B707AFF, /* SMOKE              */
+    0x0E1A20FF, /* FOREST_RIDGE       */
+    0x1C3A2AFF, /* UNDERSTORY         */
+    0xE9D3A1FF, /* PICKUP_CUE         */
+    0x8C4A28FF  /* UI_PANEL_EDGE      */
 }};
 
 const VisualPalette *visual_palette(void) {

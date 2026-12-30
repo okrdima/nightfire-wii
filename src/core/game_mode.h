@@ -25,9 +25,11 @@ typedef struct GameModeInfo {
 const GameModeInfo *game_mode_info(GameMode mode);
 
 /* Pure preset table. Survival returns balance_config_default() unchanged.
- * Chill: base_drain 0.5, difficulty 0.025, enemy_count 0.
- * Hardcore: base_drain 1.5, difficulty 0.075, enemy_count 8,
- *           approach min 0.25, approach max 2.5. Invalid -> Survival. */
+ * Chill: base_drain 0.40, difficulty 0.020, enemy_count 0 (inherits default
+ *        approach and M9 theft/feedback tunables).
+ * Hardcore: base_drain 1.60, difficulty 0.090, enemy_count 10,
+ *           approach min 0.35, approach max 2.80 (inherits M9 tunables).
+ * Invalid -> Survival. */
 BalanceConfig balance_config_for_mode(GameMode mode);
 
 #endif /* NF_CORE_GAME_MODE_H */

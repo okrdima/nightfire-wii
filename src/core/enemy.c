@@ -100,9 +100,8 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
                              const BalanceConfig *cfg,
                              f32 player_x, f32 player_z) {
     EnemyTickResult res;
-    res.contact = 0u;
-    res.alive_count = 0u;
-    res.harass_count = 0u;
+    memset(&res, 0, sizeof res);
+    res.catch_slot = 0xFFFFFFFFu; /* M9: no-catch sentinel on all early paths */
     if (enemies == 0 || cfg == 0)
         return res;
 
@@ -260,12 +259,19 @@ EnemyTickResult enemy_update(Enemy enemies[MAX_ENEMIES], u32 enemy_count,
         if (fuel <= cfg->fuel_min && e->x * e->x + e->z * e->z <= reach2)
             res.contact = 1u;
 
-        /* 9. Harass detection: enemy within reach of the player siphons fuel
-         *    in sim_tick (PRD §2 "otherwise draining fuel faster"). */
+        /* 9. Harass + catch detection: enemy within reach of the player
+         *    siphons fuel in sim_tick and is the M9 catch candidate. Catch is
+         *    independent of fuel, light and campfire contact; ascending scan
+         *    naturally yields the lowest alive slot. */
         const f32 pdx = e->x - player_x;
         const f32 pdz = e->z - player_z;
-        if (pdx * pdx + pdz * pdz <= reach2)
+        if (pdx * pdx + pdz * pdz <= reach2) {
             res.harass_count++;
+            if (res.player_catch == 0u || i < res.catch_slot) {
+                res.player_catch = 1u;
+                res.catch_slot = i;
+            }
+        }
     }
 
     for (u32 i = 0u; i < count; i++) {
