@@ -46,6 +46,12 @@ In **Night Fire Wii**, you are tasked with keeping a central campfire burning to
 make all
 ```
 
+### Run the Game (Dolphin Emulator)
+Run the game directly using the provided script:
+```bash
+./run.sh
+```
+
 ### Run Host-Side Tests (macOS/Linux)
 Run unit tests using your native compiler (no Wii hardware required):
 ```bash
